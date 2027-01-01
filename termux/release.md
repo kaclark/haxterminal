@@ -1,11 +1,15 @@
 Native **ARM64 Termux** packages for Android with Termux:X11. The three desktop launchers appear in Xfce4 under System (Haxterminal), Internet (Haxbrowser) and Development (Hax8). Haxterminal includes Haxchafa, the linked browser module and the HTML demo.
 
-### Install in Termux
+### New in this update
+
+Haxterminal now includes `haxvideo`, the mpv Binder plugin and a private GStreamer plugin. Use `haxterminal --software -e haxvideo movie.mp4` to play a file with Android MediaCodec decoding and Cairo display. Inside Haxterminal, use `haxvideo --html URL` to play inline web video. To disable MediaCodec, pass `--software` to `haxvideo`.
+
+### Install or upgrade in Termux
 
 Download the attached `install.sh`, then run
 
 ```sh
-sh install.sh --with-deps --tag termux-2027.01.01
+sh install.sh --with-deps --tag termux-2027.01.01.1
 ```
 
 Alternatively, download the three .deb files and SHA256SUMS into a new directory. From that directory run
@@ -21,4 +25,4 @@ Hax8 requires a signed-in Codex CLI. Open trusted projects only. Hax8 can edit f
 
 ### Known limitations
 
-The tested Termux WebKitGTK build rounds some glyph advances at 100% zoom. Embedded video buffering can fail when WebKit tries to write to `/var/tmp`. The source bundle contains the pinned project archives and Chafa sources.
+The tested Termux WebKitGTK build rounds some glyph advances at 100% zoom. The llvmpipe renderer sometimes stalled on a Pixel 6a. Use Cairo as shown above. Hardware decoding depends on the device and codec. For web playback, `haxvideo` redirects WebKit’s video cache to Termux storage. The source bundle contains the pinned project archives and Chafa sources.

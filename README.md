@@ -23,7 +23,7 @@ The installer stops if the selected release lacks a matching build for your OS a
 
 ### Termux on Android
 
-For **ARM64 Termux with Xfce4**, download `install.sh` from the [Termux release](https://github.com/kaclark/haxterminal/releases/tag/termux-2027.01.01) and run `sh install.sh --with-deps --tag termux-2027.01.01`. This verifies three native `.deb` packages and installs them with APT. Haxchafa is part of the Haxterminal package. The desktop release remains separate.
+For **ARM64 Termux with Xfce4**, download `install.sh` from the [Termux release](https://github.com/kaclark/haxterminal/releases/tag/termux-2027.01.01.1) and run `sh install.sh --with-deps --tag termux-2027.01.01.1`. This verifies three native `.deb` packages and installs them with APT. The Haxterminal package includes Haxchafa and `haxvideo`. The desktop release remains separate.
 
 To build from source, run the following in native Termux. The installer enables the X11 package repository with `--with-deps`, installs build dependencies, verifies pinned GitHub source archives, then stages Haxbrowser, Haxterminal with a linked browser tab, Haxchafa and Hax8 before installing into `$PREFIX`.
 
@@ -36,7 +36,7 @@ For a window, start [Termux:X11](https://github.com/termux/termux-x11) and run `
 
 With Codex signed in, run `hax8-desktop ~/project` for a trusted project. Hax8 can run commands and edit files without further approval. Pass `haxterminal` or `haxbrowser` for just that app. Run `sh install.sh --dry-run` to see source revisions and the destination. Desktop release tags do not apply on Termux.
 
-In an existing Xfce4 session, the default install adds **Haxterminal** under System, **Haxbrowser** under Internet and **Hax8** under Development. Run Haxchafa inside Haxterminal. To add it separately, run `sh install.sh --with-deps haxchafa`. This installs the CLI, browser module and demo without replacing `chafa`.
+In an existing Xfce4 session, the default install adds **Haxterminal** under System, **Haxbrowser** under Internet and **Hax8** under Development. Run Haxchafa inside Haxterminal. To add it separately, run `sh install.sh --with-deps haxchafa`. This installs the CLI, `haxvideo`, browser module and demo without replacing `chafa`.
 
 ```sh
 haxchafa --html --demo
@@ -64,12 +64,11 @@ For additional checks, install `python xorg-server-xvfb xdotool` with `pkg` and 
 
 #### Experimental Android hardware video decoding
 
-After installing the suite, run these commands from the repository root in Termux to add `haxvideo`. This optional tool is newer than the 2027.01.01 release.
+The Termux suite and Haxterminal package include `haxvideo` starting with 2027.01.01.1. Run `haxterminal --software -e haxvideo movie.mp4` from a Termux shell to play a file. To build just the playback tools from this checkout, run
 
 ```sh
 pkg install clang make pkg-config mpv ffmpeg gst-plugins-base gst-plugins-good gst-plugins-bad
 make install-termux-video
-haxterminal --software -e haxvideo movie.mp4
 ```
 
 On the tested Pixel 6a, the Cairo terminal renderer played video reliably while the llvmpipe OpenGL renderer sometimes stalled. The `--software` flag on **Haxterminal** selects Cairo. Android MediaCodec still decodes the video. To use the current window, press Ctrl+Shift+G to switch renderers if needed, then run one of these commands.

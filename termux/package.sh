@@ -58,7 +58,9 @@ for app in haxterminal haxbrowser hax8; do
     case "$app" in
         haxterminal)
             bins="bin/haxterminal bin/haxchafa lib/haxterminal/Haxbrowser.so"
-            desc="GTK terminal with Haxchafa and an embedded WebKit browser"
+            bins="$bins lib/haxterminal/mpv-binder.so lib/haxterminal/gstreamer/libgsthax.so"
+            install -Dm755 "$stage/bin/haxvideo" "$dest/bin/haxvideo"
+            desc="GTK terminal with Haxchafa, Haxvideo and an embedded WebKit browser"
             install -Dm644 "$stage/share/haxterminal/signal.html" "$dest/share/haxterminal/signal.html"
             cp "$work/haxterminal/COPYING" "$doc/copyright"
             cp "$work/haxterminal/vendor/libvterm/LICENSE" "$doc/libvterm-LICENSE"
@@ -84,6 +86,8 @@ for app in haxterminal haxbrowser hax8; do
         dependencies "$dest/$bin" >> "$work/deps"
     done
     deps=$(sort -u "$work/deps" | paste -sd, -)
+    # The launcher invokes mpv and GStreamer discovers codecs at runtime.
+    if [ "$app" = haxterminal ]; then deps="$deps, mpv, gst-plugins-good, gst-plugins-bad"; fi
     if [ "$app" = hax8 ]; then deps="$deps, zenity, haxbrowser, haxterminal (>= $version)"; fi
     icon="share/icons/hicolor/scalable/apps/$app.svg"
     install -Dm644 "$stage/$icon" "$dest/$icon"

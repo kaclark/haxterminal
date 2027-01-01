@@ -1,5 +1,5 @@
 // Cache only the guide and UI. Packages and checksums always use the network.
-const version = 'hax-suite-3';
+const version = 'hax-suite-4';
 const shell = ['/', '/style.css', '/bridge.js', '/client.wasm', '/eye.webp',
   '/inter-tight.woff2', '/mark.svg', '/hax8.svg', '/haxterminal.svg', '/haxbrowser.svg',
   '/maskable-512.png', '/hax8-192.png', '/haxterminal-192.png', '/haxbrowser-192.png',

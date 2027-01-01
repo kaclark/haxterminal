@@ -29,6 +29,20 @@ jobs:
             file=${files[0]}
             test "$(dpkg-deb -f "$file" Package)" = "$app"
             test "$(dpkg-deb -f "$file" Architecture)" = aarch64
+            pkgver=$(dpkg-deb -f "$file" Version)
+            if [[ "$app" == haxbrowser ]]; then
+              [[ "$pkgver" == *-"$version" ]]
+            else
+              test "$pkgver" = "$version"
+            fi
+            test "$file" = "${app}_${pkgver}_aarch64.deb"
+            if [[ "$app" == haxterminal ]]; then
+              dpkg-deb -x "$file" terminal
+              prefix=terminal/data/data/com.termux/files/usr
+              test -x "$prefix/bin/haxvideo"
+              test -s "$prefix/lib/haxterminal/mpv-binder.so"
+              test -s "$prefix/lib/haxterminal/gstreamer/libgsthax.so"
+            fi
             assets+=("$file")
           done
           assets+=("hax-sources-$version.tar.gz")

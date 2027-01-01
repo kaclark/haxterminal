@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 
-binary = Path("haxterminal").resolve()
+binary = Path(sys.argv[1] if len(sys.argv) > 1 else "haxterminal").resolve()
 
 
 def ctl(*args):

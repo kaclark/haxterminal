@@ -9,7 +9,7 @@ usage() {
     cat <<'HELP'
 Usage: sh install.sh [--dry-run] [--tag TAG] [--with-deps] [suite|hax8|haxbrowser|haxterminal|haxchafa]
   suite (default) and hax8 install all three apps. Hax8 needs both companions.
-  haxchafa installs the CLI, browser module and demo on Termux.
+  haxchafa installs the CLI, haxvideo, browser module and demo on Termux.
   Termux builds pinned sources. HAXBROWSER_SRC and SCRIBE_SRC select trusted local trees.
   --dry-run    Resolve packages without downloading or installing them.
   --tag TAG    Select suite-VERSION on desktop or termux-VERSION for native .deb packages.
@@ -210,8 +210,8 @@ termux_install() {
     esac
     case " $apps " in
         *" haxterminal "*|*" haxchafa "*)
-            termux_source haxterminal 3dde9fca768601d0aac843c1952f2d28611d1bc6 \
-                bf49474328818b46ad052b926d6a2ae459889dceb3382b442691d367a1a464a9 ""
+            termux_source haxterminal 80fef66316bd295ca54f22b0389f8f979299194b \
+                042c71c770504d49be33059ff25d29af3647e9d828884af5e0b23d1e769e7ea2 ""
             packages="$packages libepoxy libpng zlib"
             modules="$modules epoxy libpng zlib" ;;
     esac
@@ -223,14 +223,15 @@ termux_install() {
             haxbrowser) files="$files bin/haxbrowser bin/haxctl bin/haxmcp" ;;
             haxterminal) files="$files bin/haxterminal" ;;
             haxchafa)
-                packages="$packages patch xz-utils freetype librsvg"
-                modules="$modules freetype2 librsvg-2.0"
+                packages="$packages patch xz-utils freetype librsvg mpv ffmpeg gst-plugins-base gst-plugins-good gst-plugins-bad termux-tools"
+                modules="$modules freetype2 librsvg-2.0 mpv gstreamer-video-1.0 libavcodec libavutil"
+                files="$files bin/haxvideo lib/haxterminal/mpv-binder.so lib/haxterminal/gstreamer/libgsthax.so"
                 files="$files bin/haxchafa lib/haxterminal/Haxbrowser.so share/haxterminal/signal.html" ;;
             hax8)
                 termux_source scribe 43b070924301be775217376ef871941e018cb97c \
                     07b272d34ad5543e0fda7a37e1512e06a6f1fa7aca361fdfebe5f5707b15fa58 \
                     "${SCRIBE_SRC:-}" hax8 linux
-                packages="$packages json-c xxd zenity termux-tools"
+                packages="$packages json-c xxd zenity"
                 modules="$modules json-c"
                 files="$files bin/hax8 bin/hax8-desktop" ;;
         esac
@@ -254,7 +255,8 @@ termux_install() {
                 "$stage/bin/haxterminal" --help >/dev/null
                 configure_launcher "$stage/share/applications/haxterminal.desktop" ;;
             haxchafa)
-                make -C "$work/haxterminal" "$@" WITH_BROWSER=1 HAXBROWSER="$work/haxbrowser" install-haxchafa
+                make -C "$work/haxterminal" "$@" WITH_BROWSER=1 HAXBROWSER="$work/haxbrowser" install-haxchafa install-termux-video
+                "$stage/bin/haxvideo" --help >/dev/null
                 "$stage/bin/haxchafa" -f kitty -s 8x4 "$work/haxterminal/assets/haxterminal.svg" > "$work/image"
                 [ -s "$work/image" ] || die "Haxchafa SVG conversion failed"
                 XDG_DATA_HOME="$work/data" "$stage/bin/haxchafa" --apps --plain >/dev/null ;;
