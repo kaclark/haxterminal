@@ -18,7 +18,8 @@ def stub(name, content):
 
 def check(*args, ok=True, **settings):
     env = dict(os.environ, HOME=str(home), PATH=f"{tools}:{os.environ['PATH']}",
-               ASSETS=str(assets), HOST_OS="Linux", HOST_ARCH="x86_64", HAX_PREFIX=str(prefix))
+               ASSETS=str(assets), TMPDIR=str(root), HOST_OS="Linux", TERMUX_VERSION="", PREFIX="/usr",
+               HOST_ARCH="x86_64", HAX_PREFIX=str(prefix))
     env.update(settings)
     result = subprocess.run(["sh", INSTALL, *args], env=env, text=True, capture_output=True)
     assert (result.returncode == 0) == ok, result
@@ -59,6 +60,12 @@ cp "$ASSETS/${url##*/}" "$2"
     manifest = assets / "SHA256SUMS"
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     manifest.write_text(f"{digest}  {archive.name}\n")
+    termux = dict(TERMUX_VERSION="0.118", PREFIX="/data/data/com.termux/files/usr", HOST_ARCH="aarch64")
+    assert "Termux/aarch64" in check("--dry-run", "--with-deps", **termux)
+    assert str(prefix) in check("--dry-run", "haxterminal", **termux)
+    for app in ("suite", "hax8", "haxbrowser"):
+        check("--dry-run", app, ok=False, **termux)
+    check("--tag", "suite-test", ok=False, **termux)
     check(ok=False)  # Missing companion builds
     check("--dry-run", "haxterminal", HOST_ARCH="i686", ok=False)
     check("--dry-run", "haxterminal", HOST_OS="Darwin", ok=False)
@@ -90,4 +97,4 @@ cp "$ASSETS/${url##*/}" "$2"
     assert check("--dry-run", HOST_OS="Darwin").count("-macos-x86_64-") == 3
     assert check("--dry-run", HOST_OS="Darwin", NATIVE_ARM="1").count("-macos-arm64-") == 3
     assert check("--dry-run", HOST_OS="Darwin", HOST_ARCH="arm64").count("-macos-arm64-") == 3
-print("Installer checks passed for Linux, macOS selection, Rosetta, missing/duplicate assets, hashes and backup")
+print("Installer checks passed for Termux, Linux, macOS selection, Rosetta, missing/duplicate assets, hashes and backup")

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Hax Suite installer. macOS /bin/sh and Linux /bin/sh, no GitHub login or jq.
+# Hax Suite installer. macOS, Linux and Termux, no GitHub login or jq.
 set -eu
 export LC_ALL=C
 
@@ -9,10 +9,11 @@ usage() {
     cat <<'HELP'
 Usage: sh install.sh [--dry-run] [--tag suite-VERSION] [--with-deps] [suite|hax8|haxbrowser|haxterminal]
   suite (default) and hax8 install all three apps. Hax8 needs both companions.
+  Termux defaults to haxterminal only and builds from pinned source.
   --dry-run    Resolve packages without downloading or installing them.
   --tag TAG    Pin a published suite release instead of latest.
-  --with-deps  Install runtime libraries with apt on Ubuntu 24.04.
-  HAX_PREFIX   Linux installation directory (default $HOME/.local).
+  --with-deps  Install Ubuntu 24.04 runtime libraries or Termux build dependencies.
+  HAX_PREFIX   Install directory on Linux ($HOME/.local) or Termux ($PREFIX).
 HELP
 }
 
@@ -86,6 +87,12 @@ put() {
     rm -rf "$next"
 }
 
+configure_launcher() {
+    # Desktop launchers do not necessarily inherit the user's shell PATH.
+    bin=$(printf '%s' "$prefix/bin" | sed 's/[\\&|]/\\&/g')
+    sed -i -e "s|/usr/local/bin|$bin|g" -e "s|^Exec=haxterminal$|Exec=\"$bin/haxterminal\"|" "$1"
+}
+
 linux_payload() {
     root="$work/$1.stage/$1/usr/local"
     case "$1" in
@@ -115,9 +122,7 @@ linux_payload() {
         esac
     done
     if [ "$2" = check ]; then
-        # Desktop launchers do not necessarily inherit the user's shell PATH.
-        bin=$(printf '%s' "$prefix/bin" | sed 's/[\\&|]/\\&/g')
-        sed -i -e "s|/usr/local/bin|$bin|g" -e "s|^Exec=haxterminal$|Exec=\"$bin/haxterminal\"|" "$root/$desktop"
+        configure_launcher "$root/$desktop"
     fi
 }
 
@@ -165,9 +170,39 @@ dependencies() {
     if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
 }
 
+termux_install() {
+    revision=49ad4efaa3b5d6dfa6e1c8bcdca275eeb98e7c8b
+    digest=78b83537be4cce62fdf35494494997a1c0e00b7082344536787ebf12b16141f9
+    base=https://codeload.github.com/kaclark/haxterminal/tar.gz
+    printf 'Termux/%s • haxterminal source %s • %s\n' "$(uname -m)" "$revision" "$prefix"
+    if [ "$dry" = yes ]; then return; fi
+    if [ "$with_deps" = yes ]; then
+        pkg install -y x11-repo
+        pkg install -y clang make pkg-config gtk3 libepoxy libpng zlib json-glib tar
+    fi
+    command -v clang >/dev/null && command -v make >/dev/null &&
+        pkg-config --exists gtk+-3.0 epoxy libpng zlib json-glib-1.0 ||
+        die "Missing Termux build dependencies. Retry with --with-deps."
+    fetch "$revision"
+    actual=$(sha256sum "$work/$revision")
+    [ "${actual%% *}" = "$digest" ] || die "SHA-256 mismatch for Termux source"
+    tar -xzf "$work/$revision" -C "$work"
+    source_dir="$work/haxterminal-$revision"
+    make -s -C "$source_dir" -j2 CC=clang WITH_BROWSER=0 all test
+    make -s -C "$source_dir" CC=clang WITH_BROWSER=0 PREFIX="$prefix" DESTDIR="$work/stage" install
+    stage="$work/stage$prefix"
+    "$stage/bin/haxterminal" --help >/dev/null
+    desktop=share/applications/haxterminal.desktop
+    configure_launcher "$stage/$desktop"
+    for relative in bin/haxterminal "$desktop" share/icons/hicolor/scalable/apps/haxterminal.svg; do
+        put "$stage/$relative" "$prefix/$relative"
+    done
+    printf 'Installed %s/bin/haxterminal. Use Termux:X11 for windows or --headless without a display.\n' "$prefix"
+}
+
 main() {
     dry=no with_deps=no tag=latest
-    apps="haxbrowser haxterminal hax8"
+    apps=
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --help|-h) usage; return ;;
@@ -184,10 +219,27 @@ main() {
     done
     prefix=$HOME/.local
     case "$(uname -s)" in
-        Linux) os=linux; extension='tar[.]gz'; prefix=${HAX_PREFIX:-$prefix} ;;
+        Linux)
+            os=linux; extension='tar[.]gz'; prefix=${HAX_PREFIX:-$prefix}
+            case "${TERMUX_VERSION:-}:${PREFIX:-}" in
+                ?*:*|*:/data/data/com.termux/files/usr|*:/data/user/*/com.termux/files/usr)
+                    os=termux
+                    export TMPDIR=${TMPDIR:-${PREFIX:?Missing Termux PREFIX}/tmp}
+                    prefix=${HAX_PREFIX:-${PREFIX:?Missing Termux PREFIX}}
+                    [ "${apps:-haxterminal}" = haxterminal ] || die "Termux supports only haxterminal"
+                    [ "$tag" = latest ] || die "Termux source builds do not support --tag"
+                    ;;
+            esac ;;
         Darwin) os=macos; extension=zip ;;
         *) die "Supported systems are Linux and macOS" ;;
     esac
+    case "$prefix" in /*) ;; *) die "Use an absolute install prefix" ;; esac
+    work=$(mktemp -d "${TMPDIR:-/tmp}/hax-install.XXXXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 1' INT TERM HUP
+    backup="$HOME/.local/share/hax/backups.noindex/${work##*/}"
+    if [ "$os" = termux ]; then termux_install; return; fi
+    apps=${apps:-"haxbrowser haxterminal hax8"}
     case "$(uname -m)" in
         x86_64|amd64) arch=x86_64 ;;
         aarch64|arm64) arch=arm64 ;;
@@ -196,13 +248,8 @@ main() {
     if [ "$os" = macos ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then
         arch=arm64
     fi
-    case "$prefix" in /*) ;; *) die "Use an absolute install prefix" ;; esac
     base=https://github.com/kaclark/haxterminal/releases
     if [ "$tag" = latest ]; then base=$base/latest/download; else base=$base/download/$tag; fi
-    work=$(mktemp -d "${TMPDIR:-/tmp}/hax-install.XXXXXXXX")
-    trap 'rm -rf "$work"' EXIT
-    trap 'exit 1' INT TERM HUP
-    backup="$HOME/.local/share/hax/backups.noindex/${work##*/}"
     printf 'Hax Suite • %s/%s • %s\n' "$os" "$arch" "$tag"
     fetch SHA256SUMS
     for app in $apps; do resolve "$app"; done

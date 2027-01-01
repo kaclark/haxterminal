@@ -1,12 +1,12 @@
 # haxterminal
 
-A partial C port of [kitty](https://github.com/kovidgoyal/kitty) for Linux and macOS. It adapts kitty 0.32.2's keyboard encoder and uses a bundled copy of libvterm for VT emulation. The terminal runs independently of kitty, Python and Go.
+A partial C port of [kitty](https://github.com/kovidgoyal/kitty) for Linux, macOS and [Termux on Android](#termux-on-android). It adapts kitty 0.32.2's keyboard encoder and uses a bundled copy of libvterm for VT emulation. The terminal runs independently of kitty, Python and Go.
 
 Visit [Hax Suite](https://gethax.piprocess.org/) for desktop downloads and the install guide. The [release site documentation](site/README.md) covers running the container, packaging Linux builds and uploading Linux and macOS releases.
 
 ## Install Hax Suite
 
-Download the [installer](install.sh) and run it as your regular user. It installs Haxbrowser, browser-enabled Haxterminal and Hax8 together. Hax8 also needs a signed-in Codex CLI.
+Download the [installer](install.sh) and run it as your regular user. On desktop Linux and macOS it installs Haxbrowser, browser-enabled Haxterminal and Hax8 together. Hax8 also needs a signed-in Codex CLI.
 
 ```sh
 curl -fsSL https://gethax.piprocess.org/install.sh -o install.sh && sh install.sh
@@ -20,6 +20,30 @@ Run `sh install.sh --dry-run` to list matching [GitHub release assets](https://g
 The installer stops if the selected release lacks a matching build for your OS and CPU. Check availability before installing.
 
 ## Build and run
+
+### Termux on Android
+
+Run this in native Termux. The installer enables the X11 package repository with `--with-deps`, installs build dependencies, verifies a pinned GitHub source archive, then builds and tests Haxterminal before installing into `$PREFIX`.
+
+```sh
+curl -fsSL https://gethax.piprocess.org/install.sh -o install.sh &&
+  sh install.sh --with-deps haxterminal
+```
+
+For a window, start [Termux:X11](https://github.com/termux/termux-x11) and run `DISPLAY=:1 haxterminal` if the server uses display 1. For a session without a display, run `haxterminal --headless` and use `haxterminal ctl list` from another Termux shell.
+
+Termux builds include the terminal only. Desktop suite tags, Haxbrowser and Hax8 are unavailable through this install path. Run `sh install.sh --dry-run` to see the source revision and destination.
+
+To build the current checkout directly, run
+
+```sh
+pkg install x11-repo
+pkg install clang make pkg-config gtk3 libepoxy libpng zlib json-glib
+make -j2
+make test
+```
+
+For additional checks, install `python xorg-server-xvfb xdotool` with `pkg` and run `make test-agent test-gui`.
 
 ### macOS
 
