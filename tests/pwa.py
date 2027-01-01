@@ -137,7 +137,8 @@ def test_tabs():
     ctl("run", "haxchafa --app reader --agent pwatest /reader/player")
     ctl("wait", "PWA reader", "10000")
     web("wait", text="Play")
-    ctl("click", "20", "1")
+    check_viewport()
+    ctl("click", str(210 // ctl("status")["cell_width"]), "1")
     ctl("send", "edit")
     web("wait", text="edit")
     ctl("send", ":test")
@@ -226,7 +227,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
     finally:
         server.terminate()
         server.wait(timeout=8)
-    if sys.platform.startswith("linux"):
+    if sys.platform.startswith("linux") or sys.platform == "darwin":
         server = subprocess.Popen([term, "--agent", "-c", "NONE", "-d", root, "/bin/sh"])
         try:
             with ThreadingHTTPServer(("127.0.0.1", 0), Site) as child:

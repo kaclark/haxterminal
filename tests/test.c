@@ -167,31 +167,59 @@ static void images(void) {
     finish();
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 static void shared_images(void) {
     start();
     int pair[2];
-    g_assert_cmpint(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair), ==, 0);
-    t.frame_fd = pair[0];
-    int fd = memfd_create("frame-test", MFD_ALLOW_SEALING);
     guint32 pixel = 0xff12abcd, ticket;
-    g_assert_cmpint(write(fd, &pixel, sizeof pixel), ==, sizeof pixel);
     const char *place = "\033_Ga=T,t=h,C=1,f=32,s=1,v=1,i=5,q=2;\033\\";
-    g_assert_cmpint(frame_send(pair[1], (FrameMessage){5, 1}, fd), ==, 0);
+    FrameMessage message = {.id=5, .ticket=1};
+#ifdef __APPLE__
+    g_assert_cmpint(socketpair(AF_UNIX, SOCK_DGRAM, 0, pair), ==, 0);
+    message.width = message.height = 1;
+    // A regular file of the expected size must not be accepted as shared memory.
+    char path[] = "/tmp/hax-frame-XXXXXX";
+    int fd = mkstemp(path);
+    unlink(path);
+    g_assert_cmpint(ftruncate(fd, frame_allocation(frame_stride(1))), ==, 0);
+#else
+    g_assert_cmpint(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair), ==, 0);
+    int fd = frame_open();
+    g_assert_cmpint(write(fd, &pixel, sizeof pixel), ==, sizeof pixel);
+#endif
+    t.frame_fd = pair[0];
+    g_assert_cmpint(frame_send(pair[1], message, fd), ==, 0);
     feed(place);
     g_assert_cmpuint(t.shared_frames, ==, 0);
+#ifdef __APPLE__
+    close(fd);
+    fd = frame_open();
+    g_assert_cmpint(ftruncate(fd, frame_stride(1)), ==, 0);
+    g_assert_cmpint(ftruncate(fd, 0), ==, -1);
+    void *data = mmap(NULL, frame_stride(1), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    g_assert_true(data != MAP_FAILED);
+    memcpy(data, &pixel, sizeof pixel);
+    munmap(data, frame_stride(1));
+#else
     g_assert_cmpint(fcntl(fd, F_ADD_SEALS, FRAME_SEALS), ==, 0);
-    g_assert_cmpint(frame_send(pair[1], (FrameMessage){5, 2}, fd), ==, 0);
+#endif
+    message.ticket = 2;
+    g_assert_cmpint(frame_send(pair[1], message, fd), ==, 0);
     feed("\033_Ga=T,t=h,C=1,s=2,v=1,i=5,q=2;\033\\");
     g_assert_cmpuint(t.shared_frames, ==, 0);
-    g_assert_cmpint(frame_send(pair[1], (FrameMessage){5, 3}, fd), ==, 0);
+    message.ticket = 3;
+    g_assert_cmpint(frame_send(pair[1], message, fd), ==, 0);
     close(fd);
     feed(place);
     g_assert_cmpuint(t.shared_frames, ==, 1);
     Image *image = t.graphics[0].images->pdata[0];
     g_assert_cmpmem(cairo_image_surface_get_data(image->surface), 4, &pixel, 4);
     g_assert_cmpint(recv(pair[1], &ticket, sizeof ticket, MSG_DONTWAIT), ==, -1);
+    // A screenshot or asynchronous GPU read can outlive the placement.
+    cairo_surface_t *reader = cairo_surface_reference(image->surface);
     feed("\033_Ga=d,d=I,i=5,q=2;\033\\");
+    g_assert_cmpint(recv(pair[1], &ticket, sizeof ticket, MSG_DONTWAIT), ==, -1);
+    cairo_surface_destroy(reader);
     g_assert_cmpint(recv(pair[1], &ticket, sizeof ticket, MSG_DONTWAIT), ==, sizeof ticket);
     g_assert_cmpuint(ticket, ==, 3);
     finish();
@@ -230,7 +258,7 @@ int main(int argc, char **argv) {
     g_test_add_func("/term/wrapping", wrapping);
     g_test_add_func("/term/keyboard", keyboard);
     g_test_add_func("/term/graphics", images);
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     g_test_add_func("/term/shared-images", shared_images);
 #endif
     g_test_add_func("/term/pixels", pixels);

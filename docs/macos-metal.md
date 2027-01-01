@@ -1,43 +1,54 @@
-# MacBook handoff for inline video and Metal
+# Inline playback on macOS
 
-## First experiment
-
-Find out whether the Quartz WebKitGTK build supplies fresh video frames to GTK at playback speed. Measure this before rewriting the terminal renderer. A faster presentation layer cannot restore frames the browser never delivered.
-
-This is a proposed macOS experiment. The Linux implementation and measurements below were tested on an AMD Ryzen 5 3550H with Radeon Vega graphics. The MacBook still uses the existing Quartz and Cairo path. No Metal build has been tested.
-
-## Establish the baseline
-
-Use the browser-enabled [macOS build](../README.md#macos), the matching Haxbrowser checkout and FFmpeg with libx264. Put the same checkout's haxctl on PATH.
+Haxterminal.app uses Metal by default for inline images and video. Haxchafa shares frames with local panes automatically. Use **View → Use Metal for Inline Images and Video** to switch the current window between Metal and Cairo, including during playback. The choice lasts until the window closes. To launch with Cairo, run
 
 ```sh
-make -j4 app
-export PATH="$PWD/build/Haxterminal.app/Contents/MacOS:$PWD/../haxbrowser:$PATH"
-make test test-agent test-gui test-inline test-pwa test-sharing
-python3 tests/frame_rate.py build/Haxterminal.app/Contents/MacOS/haxterminal
+open -n /Applications/Haxterminal.app --args --software
 ```
 
-The benchmark opens a disposable agent-enabled window with no personal profile. Leave it visible and unobscured. It serves 960 × 540 H.264 clips locally with byte-range support, clicks Play, checks the media clock, then samples the pane counters for four seconds per clip. A missing decoder or a stalled media clock is a separate finding. Record the hardware, OS, engine revision, screen refresh, backing scale, pane pixels and power mode. Compare at the same logical and backing resolution.
+The development executable outside the app bundle needs `./haxterminal --metal` to start with Metal. Cairo handles terminal text and the toolbar. Metal presents the last image placement in each pane, including live inline HTML and video. Earlier placements stay in Cairo so overlapping images keep their order. This option leaves WebKit layout, video decoding and the separate Haxbrowser application unchanged.
 
-| Linux reference at 1476 × 1008 | Drawn frames per second |
-| --- | ---: |
-| Local 30 fps clip | 29.84 |
-| Local 60 fps clip | 58.58 |
-| OpenTube public player, separate five-second sample | 29.48 |
+## Frame lifetime
 
-These are short observations in an isolated Weston session on the Radeon. The compositor had no keyboard seat and logged a GTK keyboard warning. The counters measure distinct image updates in terminal draws. They do not measure physical scanout, and the sampling boundaries can differ by one frame. The original Linux snapshot loop emitted roughly 4–5 fps. A 16 ms poll plus a short period of rapid sampling after visible changes avoids relying exclusively on GTK draw signals.
+1. WebKitGTK on Quartz deferred loading video in a GTK offscreen window. Haxchafa now realizes a normal top-level window, keeps it hidden and maps its child. GTK paints that view into a pool of up to three premultiplied BGRA surfaces. A 12 ms timer samples motion on macOS. Static views fall back to a 200 ms check between changes. Equal frames are skipped.
+2. Each pane passes its child a private Unix datagram socket. The producer checks the peer's audit token against the local UID and terminal PID. It creates POSIX shared memory with an exclusive random name, immediately unlinks it, sizes it once and passes the descriptor over the socket. The PTY carries only placement and ordering. It cannot name a path or a surface to open.
+3. The receiver checks the image ID, dimensions, ticket, descriptor type, owner and page-rounded allocation. Darwin POSIX shared memory rejects subsequent truncation. The reader maps the buffer read-only with a 64-byte-aligned row stride. A regular file of the same length fails validation.
+4. On compatible unified-memory devices Metal wraps the mapping in a buffer and reads it as a linear texture. An AppKit view clips the drawable to the pane, uses the current backing scale and ignores mouse events. The ordinary Kitty stream and incompatible mappings use a reusable uploaded texture. Cairo handles missing devices and drawables. Screenshots always render from terminal state.
+5. Each mapping has its own reply descriptor. A GPU completion handler releases the surface reference held during drawing. The last reader returns the ticket even if the pane has closed. Busy slots cause the producer to skip a sample. Resizing replaces the pool while existing readers keep their mappings alive. Switching tabs hides the layer, and returning redraws the current placement.
 
-## Follow one frame
+`--software` starts with Cairo and keeps shared transport. Set `HAXCHAFA_STREAM=1` on the inline command to exercise the Kitty stream. Other terminals, multiplexers and one-shot output use that stream as well.
 
-- In `browser/html.c`, inspect `tick`, `draw_frame`, `captured` and `resize_page`. Time acquisition separately from transport. Compare WebKit snapshots against painting the current view into a preallocated surface. Check for blank frames, frozen video, wrong alpha and missing subframes. Keep one-shot output on the existing snapshot path.
-- Linux passes up to three reusable, size-sealed memory buffers over a per-pane socket. `src/frames.h`, `src/pty.c` and `src/graphics.c` show validation, placement order, release tickets and backpressure. Linux still uses CPU-addressable pixels and uploads them into a reused OpenGL texture in `src/render.c`. There is no direct WebKit-to-GPU texture handoff.
-- On macOS, `src/main.c` selects software rendering for GTK Quartz. `src/macos.m` and the Darwin rules in `Makefile` are the native integration points. The proposed Metal path should coexist with the current Cairo renderer, terminal-only builds, and the Kitty stream used by other terminals.
+## Verification
 
-## Prototype in stages
+Build the [browser module](../README.md#optional-haxbrowser-module) and install FFmpeg with libx264 and libvpx. Use a logged-in desktop with the disposable test window visible.
 
-1. **Presentation.** Add a Darwin-only Objective-C adapter behind a runtime opt-in. Obtain the Metal device and command queue. Start with a test pattern in a clipped [CAMetalLayer](https://developer.apple.com/documentation/quartzcore/cametallayer) hosted by an AppKit view. Keep GTK input and the toolbar working. Check split panes, tab switching, occlusion, live resize, Retina scale changes and layer ordering before adding IPC. Fall back to Cairo if the device or drawable is unavailable.
-2. **Local texture.** Paint a known premultiplied BGRA image into a locked [IOSurface](https://developer.apple.com/documentation/iosurface), honor its row stride, unlock it and create an [IOSurface-backed Metal texture](https://developer.apple.com/documentation/metal/mtldevice/maketexture%28descriptor%3Aiosurface%3Aplane%3A%29). Test the texture against a Cairo screenshot for orientation, color and transparency. Measure the cost of any CPU copy. Verify actual Quartz capture support before assuming WebKit can export a surface.
-3. **Cross-process transport.** Explore a private per-pane XPC endpoint and [IOSurfaceCreateXPCObject](https://developer.apple.com/documentation/iosurface/iosurfacecreatexpcobject%28_%3A%29). Bind the endpoint to the launching pane. Never accept arbitrary surface names or paths from PTY text. Validate the peer, format, dimensions, stride and allocation bounds. Keep placement and deletion ordered with terminal output. Use a bounded pool, drop stale frames when saturated and retire old pools safely on resize. Return a slot only after both the last screenshot reader and the [Metal command buffer](https://developer.apple.com/documentation/metal/mtlcommandbuffer/addcompletedhandler%28_%3A%29) have finished.
-4. **Profile and decide.** Use Instruments and Metal frame capture to separate decode, rasterization, transfer, upload, queue wait and presentation. Compare three runs per source rate. Report median fps, p95 frame interval, memory and CPU use while playing and while idle. If capture dominates, investigate the browser backend before investing in more shaders.
+```sh
+make -j3 app
+export PATH="$PWD/build/Haxterminal.app/Contents/MacOS:$PWD/../haxbrowser:$PATH"
+make test test-agent test-gui test-inline test-metal test-pwa test-sharing
+term=build/Haxterminal.app/Contents/MacOS/haxterminal
+python3 tests/frame_rate.py "$term" --metal
+python3 tests/frame_rate.py "$term" --software
+HAXCHAFA_STREAM=1 python3 tests/frame_rate.py "$term" --software
+```
 
-Preserve paused control, profile exclusivity, agent screenshot behavior, password restrictions and PWA image deletion on exit. Verify Esc, Ctrl+C, hidden tabs, rapid resize, a closed producer and a terminated consumer. Check the software and direct-stream fallbacks with the same fixtures. Keep the first Metal build opt-in until the MacBook measurements and correctness checks are recorded.
+The benchmark serves local 960 × 540 H.264 clips with range requests, clicks Play, checks the media clock and counts distinct images drawn over four seconds. These counts measure terminal draws. Physical display timing can differ and the sample boundaries can include an extra frame. The Metal run fails if presentation falls back to Cairo.
+
+## Apple M2 measurements
+
+The test system ran macOS 26.5.2 with the [patched Quartz WebKitGTK 2.52.4](../vendor/webkitgtk/README.md), GTK 3.24.52, a 60 Hz Retina display at 2× scale and low power mode off. The image covered 1107 × 738 logical pixels, or 2214 × 1476 backing pixels. The original offscreen host stalled at zero on the local clip.
+
+The table gives medians across three runs per source rate. For profiling, a local build timestamped each new `drawn_frames` count and sampled the terminal process with `ps` every quarter second. The p95 column shows the 95th percentile of time between draws. CPU and resident memory exclude Haxchafa, WebKit and their helpers. The checked-in benchmark reports frame counts without that extra instrumentation.
+
+| Transport and renderer | Source fps | Draws/s | p95 ms | CPU % | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Shared, Metal | 30 | 30.04 | 41.61 | 6.4 | 99 |
+| Shared, Metal | 60 | 60.07 | 26.63 | 12.7 | 100 |
+| Shared, Cairo | 30 | 30.04 | 41.08 | 10.1 | 107 |
+| Shared, Cairo | 60 | 60.02 | 18.94 | 20.9 | 116 |
+| Kitty stream, Cairo | 30 | 14.14 | 79.18 | 45.8 | 135 |
+| Kitty stream, Cairo | 60 | 13.90 | 78.62 | 46.2 | 148 |
+
+Shared transport delivered the largest improvement. Metal reduced terminal CPU use at both source rates. Cairo had a shorter p95 interval at 60 fps. A three-second sample on a static page showed zero new frames and 0.0% terminal CPU at the sampling precision, with 79 MiB resident for Metal and 78 MiB for Cairo.
+
+For comparison, the [Linux implementation](linux-port.md) previously drew 29.84 and 58.58 fps in a 1476 × 1008 Weston session on Radeon Vega graphics. Hardware, resolution and compositor differ between these measurements.

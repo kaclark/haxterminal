@@ -30,7 +30,7 @@ The module uses Haxbrowser's GTK interface, WebKit view and control server. The 
 
 With the module enabled, the first build also fetches the pinned Chafa 1.18.3 source release, verifies its SHA-256, and builds the local fork in `build/chafa-1.18.3`. For an offline build, put the release archive at `build/chafa-1.18.3.tar.xz` first. The app adds its own tools to the shell PATH. The fork is called `haxchafa` and leaves any existing `chafa` installation alone.
 
-See the [MacBook Metal handoff](docs/macos-metal.md) for the inline playback benchmark and proposed Quartz experiments.
+**Haxterminal.app uses Metal by default** for inline images and video. Toggle **View → Use Metal for Inline Images and Video** during playback, or start a Cairo window with `open -n /Applications/Haxterminal.app --args --software`. The standalone development CLI uses Cairo unless you pass `--metal`. See [Metal playback and benchmarks](docs/macos-metal.md).
 
 ### Linux
 
@@ -109,7 +109,7 @@ If the toolbar says **Esc Shell**, Esc still exits. This applies to older window
 
 ### Rendering and input
 
-This is a foreground command. A private Haxbrowser WebKit view runs the page and its JavaScript offscreen. On Linux, a local Haxterminal and Haxchafa exchange reusable shared buffers and update one image placement. The OpenGL renderer reuses its texture. Other terminals and one-shot output use the Kitty image stream. Set `HAXCHAFA_STREAM=1` to force that fallback. Pixel mouse reporting (SGR 1016) carries motion, drag, click and scroll events back to WebKit. Type into focused controls or paste with **⌘V** on macOS or **Ctrl+Shift+V** on Linux. The bottom strip has back, forward and reload controls. Resize the pane to change the viewport. Use a direct PTY with an interactive stdin and stdout.
+This is a foreground command. A private Haxbrowser WebKit view runs the page and its JavaScript offscreen. On macOS and Linux, Haxterminal and Haxchafa exchange reusable shared buffers and update one image placement. macOS supports Metal and Cairo. Linux reuses an OpenGL texture when available. Other terminals and one-shot output use the Kitty image stream. Set `HAXCHAFA_STREAM=1` to force that fallback. Pixel mouse reporting (SGR 1016) carries motion, drag, click and scroll events back to WebKit. Type into focused controls or paste with **⌘V** on macOS or **Ctrl+Shift+V** on Linux. The bottom strip has back, forward and reload controls. Resize the pane to change the viewport. Use a direct PTY with an interactive stdin and stdout.
 
 Use HTTP(S) for SPAs that need an origin, module imports or a development server. On macOS only open trusted content with the local Quartz engine. The inline view uses temporary browser data, suppresses downloads and permission prompts, and supports one foreground page. The final image stays visible in terminal history until cleared or evicted. It does not retain a running browser. For a persistent browser session and native browser UI use **⌘B** or **Ctrl+Shift+B**.
 
@@ -231,11 +231,11 @@ These settings and `color0` through `color15` are supported. Cursor shapes are `
 
 ## Compatibility
 
-- GTK 3 hosts the window. On macOS the Quartz backend uses Cairo with Retina-scale glyphs and AppKit menus. On Linux OpenGL 3.3 batches glyphs from a Pango/Cairo texture atlas, with Cairo available automatically when GL initialization fails or explicitly with `--software`.
+- GTK 3 hosts the window. On macOS the Quartz backend uses Cairo with Retina-scale glyphs, Metal image presentation and AppKit menus. On Linux OpenGL 3.3 batches glyphs from a Pango/Cairo texture atlas, with Cairo available automatically when GL initialization fails or explicitly with `--software`.
 - Each pane has an independent PTY with `TERM=xterm-256color` and `COLORTERM=truecolor`. It supports UTF-8, indexed and true color, alternate screens, scrollback, mouse reporting, bracketed paste and focus reporting.
 - The kitty keyboard protocol supports flag queries, setting flags and independent main and alternate screen stacks. Key translation depends on the GDK keyboard layout and input method.
 - The kitty graphics protocol supports direct transfers, chunking, raw RGB/RGBA, zlib-compressed raw pixels, PNGs, queries, placement and deletion by ID or all images. Try `kitten icat --transfer-mode=stream picture.png` if that external client is installed. Each screen keeps up to 256 images within a 96 MiB decoded cache.
-- Features outside this port include the upstream kitty remote control protocol, bundled kittens, shell integration, full layout and config support, cross-cell font ligatures, image animation, multiple placements per image, Unicode image placeholders and file or shared-memory image transfers. Images overlay cells and can move out of alignment when text reflows. The application does not advertise the full `xterm-kitty` terminfo entry.
+- Features outside this port include the upstream kitty remote control protocol, bundled kittens, shell integration, full layout and config support, cross-cell font ligatures, image animation, multiple placements per image, Unicode image placeholders and Kitty file or shared-memory transfers by name. The private Haxchafa channel uses inherited descriptors. Images overlay cells and can move out of alignment when text reflows. The application does not advertise the full `xterm-kitty` terminfo entry.
 
 ## Verification
 
@@ -247,7 +247,9 @@ These settings and `color0` through `color15` are supported. Cursor shapes are `
 
 `make test-inline` uses a three-pixel target in a Quartz pane to check CSS hover and clicks. A separate PTY test checks a local file, a loopback web app, keyboard input, paste, scroll, resize, snapshots and prompt restoration. It needs the same browser dependencies and `haxctl`.
 
-`make test-pwa` uses a temporary app registration and a loopback login form to verify app identity, deep links, scope validation, login and cookie persistence across launches.
+`make test-metal` on macOS checks the Metal layer, live renderer switching, resizing and input with shared frames and the Kitty stream.
+
+`make test-pwa` uses a temporary app registration and a loopback login form to verify app identity, deep links, scope validation, login and cookie persistence across launches. It needs FFmpeg with libvpx for background playback, suspend and resume tests.
 
 `make test-sharing` checks both storage modes and lock conflicts with disposable profiles. It requires `haxbrowser` on PATH. On macOS it also runs the sibling project’s disposable Keychain tests.
 

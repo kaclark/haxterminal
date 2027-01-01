@@ -110,7 +110,7 @@ static cairo_surface_t *decode(Command c, const char *payload) {
 
 static void remove_image(Graphics *g, unsigned i) {
     Image *im = g->images->pdata[i];
-    g->bytes -= 4*cairo_image_surface_get_width(im->surface)*cairo_image_surface_get_height(im->surface);
+    g->bytes -= cairo_image_surface_get_stride(im->surface)*cairo_image_surface_get_height(im->surface);
     g_ptr_array_remove_index(g->images, i);
 }
 
@@ -127,15 +127,17 @@ static void place(Term *t, Command c, Image *im) {
     if (!c.stationary) vterm_state_advance_image(t->state, im->rows, im->cols);
 }
 
-#ifdef __linux__
-typedef struct { void *data; size_t size; Term *term; uint32_t ticket; } Mapping;
+#if defined(__linux__) || defined(__APPLE__)
+// A Metal command can retain a surface past pane destruction. Give the
+// mapping its own reply descriptor so completion cannot touch a dead Term.
+typedef struct { void *data; size_t size; int reply; uint32_t ticket; } Mapping;
 
 static void unmap_frame(void *user) {
     Mapping *map = user;
     munmap(map->data, map->size);
     // GTK and the screenshot renderer have both released the surface.
-    if (map->term->frame_fd >= 0)
-        send(map->term->frame_fd, &map->ticket, sizeof map->ticket, MSG_DONTWAIT | MSG_NOSIGNAL);
+    send(map->reply, &map->ticket, sizeof map->ticket, MSG_DONTWAIT | MSG_NOSIGNAL);
+    close(map->reply);
     g_free(map);
 }
 
@@ -143,17 +145,24 @@ static cairo_surface_t *shared_frame(Term *t, Command c) {
     static cairo_user_data_key_t key;
     if (t->frame_fd < 0 || !valid_size(c.w, c.h) || !c.id || c.format != 32 ||
         c.action != 'T' || !c.stationary || c.compression) return NULL;
-    size_t bytes = (size_t)c.w*c.h*4;
+    int stride = frame_stride(c.w);
+    size_t bytes = (size_t)stride*c.h;
     uint32_t ticket;
-    int fd = frame_receive(t->frame_fd, c.id, bytes, &ticket);
+    int fd = frame_receive(t->frame_fd, c.id, c.w, c.h, &ticket);
     if (fd < 0) return NULL;
+#ifdef __APPLE__
+    void *data = mmap(NULL, bytes, PROT_READ, MAP_SHARED, fd, 0);
+#else
     void *data = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+#endif
     close(fd);
     if (data == MAP_FAILED) return NULL;
+    int reply = fcntl(t->frame_fd, F_DUPFD_CLOEXEC, 3);
+    if (reply < 0) { munmap(data, bytes); return NULL; }
     Mapping *map = g_new(Mapping, 1);
-    *map = (Mapping){data, bytes, t, ticket};
+    *map = (Mapping){data, bytes, reply, ticket};
     cairo_surface_t *surface = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32,
-                                                                  c.w, c.h, 4*c.w);
+                                                                  c.w, c.h, stride);
     if (cairo_surface_set_user_data(surface, &key, map, unmap_frame)) {
         cairo_surface_destroy(surface);
         unmap_frame(map);
@@ -186,12 +195,12 @@ static const char *execute(Term *t, Graphics *g, Command c) {
     if (c.action != 'q' && c.action != 'T' && c.action != 't') return "ENOTSUP:unknown action";
     cairo_surface_t *surface = NULL;
     if (c.medium == 'd') surface = decode(c, g->payload->str);
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     else if (!g->payload->len) surface = shared_frame(t, c);
 #endif
     if (!surface) return "EINVAL:invalid image";
     if (c.action == 'q') { cairo_surface_destroy(surface); return NULL; }
-    size_t size = 4*cairo_image_surface_get_width(surface)*cairo_image_surface_get_height(surface);
+    size_t size = cairo_image_surface_get_stride(surface)*cairo_image_surface_get_height(surface);
     if (c.id) {
         for (unsigned i = 0; i < g->images->len; i++) {
             Image *im = g->images->pdata[i];
@@ -201,7 +210,8 @@ static const char *execute(Term *t, Graphics *g, Command c) {
     Image *im = g_new0(Image, 1);
     im->id = c.id;
     im->serial = ++t->frame_serial;
-    if (c.medium == 'h') t->shared_frames++;
+    im->shared = c.medium == 'h';
+    if (im->shared) t->shared_frames++;
     im->surface = surface;
     // mpv streams anonymous opaque frames into a fixed rectangle. Retire
     // covered frames before eviction so video cannot displace unrelated IDs.

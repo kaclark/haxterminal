@@ -204,11 +204,17 @@ bool pty_start(Pane *p, char **cmd) {
         env = g_environ_setenv(env, "HAXTERMINAL_TAB_FD", value, TRUE);
     }
     env = g_environ_unsetenv(env, "HAXTERMINAL_FRAME_FD");
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     // A private channel per PTY for frame handles and release notifications.
     int channel[2];
     int sender = -1;
+#ifdef __APPLE__
+    if (socketpair(AF_UNIX, SOCK_DGRAM, 0, channel) == 0) {
+        fcntl(channel[0], F_SETFD, FD_CLOEXEC);
+        fcntl(channel[1], F_SETFD, FD_CLOEXEC);
+#else
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, channel) == 0) {
+#endif
         p->term.frame_fd = channel[0];
         sender = channel[1];
         int limit = 4096;
@@ -219,7 +225,7 @@ bool pty_start(Pane *p, char **cmd) {
 #endif
     p->pid = forkpty(&p->fd, NULL, NULL, &size);
     if (p->pid == 0) {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
         if (sender >= 0) fcntl(sender, F_SETFD, 0);
 #endif
         signal(SIGPIPE, SIG_DFL);
@@ -240,7 +246,7 @@ bool pty_start(Pane *p, char **cmd) {
     }
     int err = errno;
     if (tabs[1] >= 0) close(tabs[1]);
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     if (sender >= 0) close(sender);
 #endif
     g_strfreev(env);

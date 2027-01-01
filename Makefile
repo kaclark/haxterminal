@@ -10,7 +10,8 @@ CORE := $(VT) build/src/term.o build/src/graphics.o build/src/config.o build/src
 APP := $(CORE) build/src/browser_host.o build/src/main.o build/src/render.o build/src/input.o build/src/pty.o build/src/agent.o build/src/client.o build/src/protocol.o
 OS := $(shell uname -s)
 ifeq ($(OS),Darwin)
-APP += build/src/macos.o
+APP += build/src/macos.o build/src/metal.o
+LDLIBS += -framework Metal -framework QuartzCore -framework Cocoa
 endif
 
 .PHONY: all test test-agent test-gui clean install
@@ -153,7 +154,11 @@ clean:
 -include $(APP:.o=.d) build/tests/test.d
 
 ifeq ($(OS),Darwin)
-.PHONY: test-inline test-pwa test-sharing test-typography
+.PHONY: test-inline test-pwa test-sharing test-typography test-metal
+test-metal: build/MediaTest.app/Contents/MacOS/haxterminal
+	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
+	$< metal
+	HAXCHAFA_STREAM=1 $< metal
 test-typography: app
 	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
 	python3 tests/typography.py $(BUNDLE)/Contents/MacOS/haxterminal

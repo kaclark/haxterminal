@@ -219,6 +219,9 @@ static void usage(void) {
             "  -d, --directory DIR   Start in DIR\n"
             "  -T, --title TEXT      Set a fixed title\n"
             "      --hold            Keep the initial pane after its command exits\n"
+#ifdef __APPLE__
+            "      --metal           Use Metal for inline images and video\n"
+#endif
             "      --software        Use the Cairo renderer\n"
             "  -h, --help            Show this help\n"
             "      --version         Print version\n");
@@ -258,6 +261,9 @@ int main(int argc, char **argv) {
             if (OPT("--headless")) app.headless = true;
         }
         else if (OPT("--hold")) app.hold = true;
+#ifdef __APPLE__
+        else if (OPT("--metal")) app.metal = true;
+#endif
         else if (OPT("--software")) app.software = true;
         else if (i+1 >= argc) { usage(); return 2; }
         else if (OPT("--session")) session = argv[++i];
@@ -294,6 +300,7 @@ int main(int argc, char **argv) {
 #ifdef __APPLE__
     macos_add_tools();
     if (!app.headless && macos_bundle()) {
+        app.metal = true;
         app.login_shell = true;
         if (!dir) dir = g_get_home_dir();
     }
@@ -303,6 +310,7 @@ int main(int argc, char **argv) {
     g_set_prgname("haxterminal");
 #ifdef GDK_WINDOWING_QUARTZ
     // GTK 3 Quartz can create a GL context without ever drawing the GL area.
+    app.metal = app.metal && !app.software && !app.headless;
     app.software = true;
 #endif
     if (!app.headless) gtk_init(NULL, NULL);

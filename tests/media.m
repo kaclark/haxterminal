@@ -2,10 +2,11 @@
 #include "app.h"
 #import <gdk/quartz/gdkquartz-cocoa-access.h>
 #include <Carbon/Carbon.h>
+#import <QuartzCore/QuartzCore.h>
 
 extern int terminal_main(int argc, char **argv);
 static int step, attempts;
-static bool passed;
+static bool passed, expect_metal;
 
 static void key(NSString *text, unsigned short code, NSEventModifierFlags flags) {
     NSWindow *win = gdk_quartz_window_get_nswindow(gtk_widget_get_window(app.window));
@@ -86,6 +87,24 @@ static gboolean inline_test(gpointer data) {
     }
     case 3: {
         if (color != 0xffff0066) return G_SOURCE_CONTINUE;
+        g_assert_true(app.metal == expect_metal);
+        if (expect_metal) {
+            NSView *view = (__bridge NSView *)p->metal_view;
+            if (!view || view.hidden || p->drawn_serial != im->serial) return G_SOURCE_CONTINUE;
+            g_assert_true(g_str_has_prefix(p->gpu_name, "Metal"));
+            g_assert_true([view hitTest:NSMakePoint(x, y)] == nil);
+            g_assert_cmpint(view.frame.size.width, ==, im->cols*t->cw);
+            g_assert_cmpint(view.frame.size.height, ==, im->rows*t->ch);
+            g_assert_true(im->shared == !g_getenv("HAXCHAFA_STREAM"));
+            g_assert_cmpfloat(view.layer.contentsScale, ==, view.window.backingScaleFactor);
+            NSMenu *menu = [NSApp.mainMenu itemWithTitle:@"View"].submenu;
+            NSInteger index = [menu indexOfItemWithTitle:@"Use Metal for Inline Images and Video"];
+            g_assert_cmpint(index, >=, 0);
+            [menu performActionForItemAtIndex:index];
+            g_assert_true(!app.metal && view.hidden);
+            [menu performActionForItemAtIndex:index];
+            g_assert_true(app.metal);
+        }
         GdkEventButton click = {.type=GDK_BUTTON_PRESS, .x=x, .y=y, .button=1};
         g_signal_emit_by_name(p->box, "button-press-event", &click, &handled);
         click.type = GDK_BUTTON_RELEASE;
@@ -169,14 +188,16 @@ static gboolean browser_test(gpointer data) {
 int main(int argc, char **argv) {
     g_assert_cmpint(argc, ==, 2);
     bool browser = !strcmp(argv[1], "browser");
-    bool html = !strcmp(argv[1], "inline");
+    expect_metal = !strcmp(argv[1], "metal");
+    bool html = expect_metal || !strcmp(argv[1], "inline");
     char *args[] = {"haxterminal", "-c", "NONE", "-d", ".", "-o", "initial_window_width=136c",
-        "-o", "initial_window_height=46c", "--hold", browser ? "/bin/cat" : html ? "haxchafa" : "chafa",
+        "-o", "initial_window_height=46c", "--hold", expect_metal ? "--" : "--software",
+        browser ? "/bin/cat" : html ? "haxchafa" : "chafa",
         browser ? NULL : html ? "--html" : "assets/haxterminal.svg", html ? "tests/inline.html" : NULL, NULL};
     g_unsetenv("KITTY_PID");
     g_timeout_add(100, browser ? browser_test : html ? inline_test : chafa_test, NULL);
     terminal_main(g_strv_length(args), args);
-    g_assert_true(passed);
+    if (!passed) g_error("Exited at step %d, after %d ticks, status %d", step, attempts, app.status);
     g_print("Quartz %s test passed\n", argv[1]);
     return 0;
 }

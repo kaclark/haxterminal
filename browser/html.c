@@ -5,6 +5,9 @@
 #include "browser.h"
 #include "api.h"
 #include "../src/frames.h"
+#ifdef __APPLE__
+#include <bsm/libbsm.h>
+#endif
 #include <fcntl.h>
 #include <glib-unix.h>
 #include <locale.h>
@@ -105,7 +108,7 @@ static void resize_page(struct winsize size) {
         width = MAX(1, width / 2);
         height = MAX(1, height / 2);
     }
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     GtkAllocation allocation = {0, 0, width, height};
     gtk_widget_size_allocate(host_page, &allocation);
 #else
@@ -208,7 +211,7 @@ static void toolbar(Tab *t) {
 }
 
 static int frame_channel(void) {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     const char *value = g_getenv("HAXTERMINAL_FRAME_FD");
     const char *pid = g_getenv("KITTY_PID");
     if (!value || !pid || g_getenv("TMUX") || g_getenv("STY") ||
@@ -216,16 +219,24 @@ static int frame_channel(void) {
     char *end;
     long fd = strtol(value, &end, 10);
     if (*end || fd < 3 || fd > G_MAXINT) return -1;
+#ifdef __APPLE__
+    audit_token_t peer;
+    socklen_t len = sizeof peer;
+    if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, &peer, &len) || len != sizeof peer ||
+        audit_token_to_euid(peer) != geteuid() ||
+        audit_token_to_pid(peer) != g_ascii_strtoll(pid, NULL, 10)) return -1;
+#else
     struct ucred peer;
     socklen_t len = sizeof peer;
     if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &len) ||
         peer.uid != getuid() || peer.pid != g_ascii_strtoll(pid, NULL, 10)) return -1;
+#endif
     if (fcntl(fd, F_SETFD, FD_CLOEXEC) == 0) return fd;
 #endif
     return -1;
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 typedef struct {
     cairo_surface_t *surface;
     void *pixels;
@@ -248,14 +259,18 @@ static void clear_slots(void) {
 }
 
 static gboolean init_slot(FrameSlot *slot, int width, int height, int scale) {
-    size_t bytes = (size_t)width*height*4;
-    int fd = memfd_create("hax-frame", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    int stride = frame_stride(width);
+    size_t bytes = (size_t)stride*height;
+    int fd = frame_open();
     if (fd < 0) return FALSE;
     void *pixels = MAP_FAILED;
     if (!ftruncate(fd, bytes)) pixels = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (pixels == MAP_FAILED || fcntl(fd, F_ADD_SEALS, FRAME_SEALS) < 0) goto fail;
+    if (pixels == MAP_FAILED) goto fail;
+#ifdef __linux__
+    if (fcntl(fd, F_ADD_SEALS, FRAME_SEALS) < 0) goto fail;
+#endif
     cairo_surface_t *s = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_ARGB32,
-                                                             width, height, 4*width);
+                                                             width, height, stride);
     if (cairo_surface_status(s)) { cairo_surface_destroy(s); goto fail; }
     cairo_surface_set_device_scale(s, scale, scale);
     *slot = (FrameSlot){.surface=s, .pixels=pixels, .bytes=bytes, .fd=fd};
@@ -303,7 +318,12 @@ static gboolean draw_frame(GtkWidget *view) {
     if (resized) return TRUE;
     guint32 token = ++page.ticket;
     if (!token) token = ++page.ticket;
-    if (frame_send(page.channel, (FrameMessage){page.id, token}, slot->fd)) return FALSE;
+    FrameMessage message = {.id=page.id, .ticket=token};
+#ifdef __APPLE__
+    message.width = width;
+    message.height = height;
+#endif
+    if (frame_send(page.channel, message, slot->fd)) return FALSE;
     slot->ticket = token;
     printf("\033[%d;1H\033_Ga=T,t=h,f=32,C=1,q=2,i=%u,s=%d,v=%d,c=%d,r=%d;\033\\\033[%d;1H",
            page.top, page.id, width, height, page.cols, page.rows, page.top + page.rows);
@@ -413,6 +433,17 @@ static void suspend_media(Tab *t, gboolean suspend) {
 
 static gboolean tick(gpointer data);
 
+static guint start_timer(void) {
+    // Quartz timers can miss a 60 Hz update when a 16 ms poll lands just
+    // before WebKit paints. Static pages retain the 200 ms sampling limit.
+#ifdef __APPLE__
+    const guint interval = 12;
+#else
+    const guint interval = 16;
+#endif
+    return g_timeout_add(page.channel >= 0 ? interval : 33, tick, NULL);
+}
+
 static void background(Tab *t, gboolean suspend) {
     if (page.hidden) return;
     if (page.tab_fd < 0) { stop(NULL); return; }
@@ -440,7 +471,7 @@ static gboolean resume_tab(int fd, GIOCondition cond, gpointer data) {
         page.dirty = TRUE;
         page.deadline = g_get_monotonic_time() + 3000000;
         g_clear_pointer(&page.status, g_free);
-        page.timer = g_timeout_add(page.channel >= 0 ? 16 : 33, tick, NULL);
+        page.timer = start_timer();
     }
     return G_SOURCE_CONTINUE;
 }
@@ -475,7 +506,7 @@ static gboolean tick(gpointer data) {
         page.busy = TRUE;
         page.dirty = FALSE;
         page.last = now;
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
         if (page.channel >= 0) {
             if (draw_frame(GTK_WIDGET(t->view))) {
                 page.busy = FALSE;
@@ -493,7 +524,7 @@ static gboolean tick(gpointer data) {
 }
 
 void host_event(GtkWidget *widget, GdkEvent *event) {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     // gtk_widget_event drops input to children of an unmapped toplevel.
     // Forward terminal events only to the inline WebKit widget.
     if (inline_view) {
@@ -886,7 +917,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     gtk_init(NULL, NULL);
     if (!desktop) {
         inline_view = TRUE;
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
         // WebKit defers media loading in GtkOffscreenWindow. Use a real
         // toplevel for the widget hierarchy, but only map its child.
         host_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
@@ -912,7 +943,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     } else if (!page.result) {
         gtk_notebook_set_show_tabs(book(), FALSE);
         gtk_widget_hide(app.bar);
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
         gtk_widget_map(host_page);
 #endif
         g_signal_connect(current_tab()->view, "draw", G_CALLBACK(redraw), NULL);
@@ -931,7 +962,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         g_unix_signal_add(SIGTERM, stop, NULL);
         if (page.tab_fd >= 0) g_unix_fd_add(page.tab_fd, G_IO_IN|G_IO_HUP|G_IO_ERR, resume_tab, NULL);
         g_unix_fd_add(0, G_IO_IN|G_IO_HUP|G_IO_ERR, read_input, NULL);
-        page.timer = g_timeout_add(page.channel >= 0 ? 16 : 33, tick, NULL);
+        page.timer = start_timer();
         if (page.once) g_timeout_add_seconds(30, timeout_print, NULL);
         atexit(restore);
         if (tcsetattr(0, TCSAFLUSH, &raw) == 0) {
@@ -942,7 +973,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         } else page.result = 1;
 done:
         g_clear_pointer(&page.previous, cairo_surface_destroy);
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
         clear_slots();
 #endif
         gtk_widget_destroy(host_window);

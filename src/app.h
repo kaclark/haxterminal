@@ -18,6 +18,9 @@ typedef struct {
     guint64 revision;
     guint64 drawn_frames, drawn_serial;
     char *gpu_name;
+#ifdef __APPLE__
+    void *metal_view;
+#endif
     GPid pid;
     bool held, selected, dragging;
     VTermPos anchor, end;
@@ -37,7 +40,7 @@ typedef struct {
     unsigned next_id;
     bool headless;
     GMainLoop *loop;
-    bool hold, software, closing, login_shell, start_browser;
+    bool hold, software, metal, closing, login_shell, start_browser;
 } App;
 
 extern App app;
@@ -66,6 +69,9 @@ extern const BrowserAPI *browser_api;
 const char *open_browser(void);
 void show_browser(void);
 #ifdef __APPLE__
+bool metal_present(Pane *p, GtkWidget *widget, Image *im, int x, int y, int width, int height);
+void metal_hide(Pane *p);
+void metal_free(Pane *p);
 bool macos_bundle(void);
 void macos_add_tools(void);
 void macos_setup(void);

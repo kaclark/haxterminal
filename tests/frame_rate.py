@@ -11,6 +11,9 @@ import threading
 import time
 
 term = Path(sys.argv[1]).resolve()
+options = sys.argv[2:]
+if options not in ([], ["--metal"], ["--software"]):
+    sys.exit("Usage: frame_rate.py TERMINAL [--metal | --software]")
 page = b"""<body style="margin:0;background:black">
 <video style="width:100vw;height:100vh" playsinline muted onclick="this.play()" src="/clip.mp4"></video>
 <script>
@@ -85,6 +88,8 @@ def measure(rate):
         raise RuntimeError(f"Playback stalled. Media clock advanced {advanced:.2f}s in {elapsed:.2f}s")
     counts = {key: round((b[key]-a[key])/elapsed, 2)
               for key in ("image_frames", "shared_frames", "drawn_frames")}
+    if "--metal" in options and not b["renderer"].startswith("Metal"):
+        raise RuntimeError(f"Metal unavailable, active renderer is {b['renderer']}")
     print(f"{rate} fps source, {b['cols']*b['cell_width']} x {(b['rows']-1)*b['cell_height']}, "
           f"{b['renderer']}, frames per second {counts}", flush=True)
     ctl("key", "ctrl+c")
@@ -101,7 +106,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
     os.environ.update(XDG_CONFIG_HOME=root, XDG_DATA_HOME=root, XDG_RUNTIME_DIR=root,
                       XDG_CACHE_HOME=root+"/cache", SHELL="/bin/sh", PS1="$ ")
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    proc = sp.Popen([term, "--agent", "-c", "NONE", "-d", root, "-o", "font_size=15",
+    proc = sp.Popen([term, *options, "--agent", "-c", "NONE", "-d", root, "-o", "font_size=15",
                      "-o", "initial_window_width=123c", "-o", "initial_window_height=43c", "/bin/sh"])
     try:
         for _ in range(200):

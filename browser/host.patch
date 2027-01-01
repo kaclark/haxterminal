@@ -79,7 +79,11 @@
 +            gtk_widget_destroy(window_root(owner(tab)));
              return;
          }
-@@ -541,4 +554,9 @@
+@@ -538,7 +551,12 @@
+ #ifdef __APPLE__
+-    if (!gtk_widget_get_visible(app.window)) gtk_widget_show(app.window);
++    if (!inline_view && !gtk_widget_get_visible(app.window)) gtk_widget_show(app.window);
+ #endif
      tab_update(tab);
      gtk_notebook_set_tab_reorderable(book(), w, TRUE);
 +    if (inline_view) {

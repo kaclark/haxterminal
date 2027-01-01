@@ -26,6 +26,17 @@ bool macos_bundle(void) {
 @end
 
 @implementation HaxMenu
++ (void)toggleMetal:(NSMenuItem *)item {
+    if (app.closing) return;
+    app.metal = !app.metal;
+    item.state = app.metal ? NSControlStateValueOn : NSControlStateValueOff;
+    for (GList *it = app.panes; it; it = it->next) {
+        Pane *p = it->data;
+        if (!app.metal) metal_hide(p);
+        pane_redraw(p);
+    }
+}
+
 + (void)performAction:(NSMenuItem *)item {
     if (app.closing) return;
     if (item.tag == GDK_KEY_q) gtk_widget_destroy(app.window);
@@ -83,6 +94,12 @@ void macos_setup(void) {
         action(view, @"Zoom In", @"+", GDK_KEY_plus);
         action(view, @"Zoom Out", @"-", GDK_KEY_minus);
         action(view, @"Actual Size", @"0", GDK_KEY_0);
+
+        [view addItem:NSMenuItem.separatorItem];
+        NSMenuItem *metal = [view addItemWithTitle:@"Use Metal for Inline Images and Video"
+                                            action:@selector(toggleMetal:) keyEquivalent:@""];
+        metal.target = HaxMenu.class;
+        metal.state = app.metal ? NSControlStateValueOn : NSControlStateValueOff;
 
         NSMenu *window = submenu(bar, @"Window");
         [window addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];

@@ -19,6 +19,7 @@ $(OBJ)/html.o: $(HOST)/html.c $(HOST)/../src/frames.h $(HOST)/api.h $(HOST)/buil
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -I$(OBJ) -Isrc $(shell $(PKG_CONFIG) --cflags $(CORE) $(GUI)) -c $< -o $@
 HOST_OBJECTS := $(OBJ)/html.o $(addprefix $(OBJ)/,$(addsuffix .o,$(PLATFORM) platform actions pwa filters settings session library control protocol assets module))
 ifeq ($(OS),Darwin)
+FRAMEWORKS += -lbsm
 $(HOST_OBJECTS): $(OBJ)/quartz-prefix
 endif
 hosted: $(HOST_OBJECTS)

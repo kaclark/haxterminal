@@ -19,7 +19,7 @@ typedef struct {
     guint64 serial;
     int row, col, rows, cols;
     cairo_surface_t *surface;
-    bool visible;
+    bool visible, shared;
 } Image;
 
 typedef struct {

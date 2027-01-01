@@ -223,6 +223,9 @@ static void draw_images(Pane *p) {
     Renderer *r = p->render;
     GPtrArray *list = t->graphics[t->alt].images;
     guint64 latest = p->drawn_serial;
+#ifdef __APPLE__
+    bool presented = false;
+#endif
     for (unsigned i=0; i<list->len; i++) {
         Image *im = list->pdata[i];
         int row = im->row + t->offset;
@@ -232,6 +235,15 @@ static void draw_images(Pane *p) {
         int w = im->cols*t->cw, h = im->rows*t->ch;
         int sw = cairo_image_surface_get_width(im->surface), sh = cairo_image_surface_get_height(im->surface);
         if (r->cr) {
+#ifdef __APPLE__
+            // A native view can cover the final placement only. Keep earlier
+            // layers in Cairo for correct overlap, and always rasterize snapshots.
+            if (app.metal && r->stack && i+1 == list->len &&
+                metal_present(p, r->software, im, x, y, w, h)) {
+                presented = true;
+                continue;
+            }
+#endif
             cairo_save(r->cr);
             cairo_translate(r->cr, x,y);
             cairo_scale(r->cr, (double)w/sw, (double)h/sh);
@@ -266,6 +278,9 @@ static void draw_images(Pane *p) {
             glBindTexture(GL_TEXTURE_2D,r->texture);
         }
     }
+#ifdef __APPLE__
+    if (r->stack && !presented && p->metal_view) metal_hide(p);
+#endif
     // Snapshot rendering uses a temporary renderer and must not count as presentation.
     if (latest != p->drawn_serial && r->stack) {
         p->drawn_serial = latest;
@@ -445,6 +460,9 @@ void render_init(Pane *p) {
     gtk_container_add(GTK_CONTAINER(p->box),r->stack);
     r->software = gtk_drawing_area_new();
     g_signal_connect(r->software,"draw",G_CALLBACK(software_draw),p);
+#ifdef __APPLE__
+    g_signal_connect_swapped(r->software, "unmap", G_CALLBACK(metal_hide), p);
+#endif
     gtk_container_add(GTK_CONTAINER(r->stack),r->software);
     gtk_widget_show(r->software);
     if (!app.software) {
@@ -462,6 +480,9 @@ void render_init(Pane *p) {
 }
 
 void render_free(Pane *p) {
+#ifdef __APPLE__
+    metal_free(p);
+#endif
     g_free(p->gpu_name);
     Renderer *r = p->render;
     g_object_unref(r->layout);
