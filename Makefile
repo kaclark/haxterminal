@@ -167,10 +167,13 @@ install-desktop: assets/haxterminal.desktop assets/haxterminal.svg
 	install -D -m644 assets/haxterminal.svg "$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/haxterminal.svg"
 	install -D -m644 assets/haxterminal.desktop "$(DESTDIR)$(PREFIX)/share/applications/haxterminal.desktop"
 endif
-install: haxterminal $(WEB_FILES)
+install: haxterminal
 	install -d "$(DESTDIR)$(PREFIX)/bin"
 	install -m755 haxterminal "$(DESTDIR)$(PREFIX)/bin/haxterminal"
 ifneq ($(WEB_FILES),)
+.PHONY: install-haxchafa
+install: install-haxchafa
+install-haxchafa: $(WEB_FILES)
 	install -D -m755 build/bin/haxchafa "$(DESTDIR)$(PREFIX)/bin/haxchafa"
 	install -D -m755 build/lib/haxterminal/Haxbrowser.so "$(DESTDIR)$(PREFIX)/lib/haxterminal/Haxbrowser.so"
 	install -D -m644 assets/signal.html "$(DESTDIR)$(PREFIX)/share/haxterminal/signal.html"

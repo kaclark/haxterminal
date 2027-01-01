@@ -1,6 +1,6 @@
 --- tools/chafa/chafa.c
 +++ tools/chafa/chafa.c
-@@ -1041,10 +1041,28 @@
+@@ -1041,10 +1041,29 @@
      global_path_queue = chicle_path_queue_new ();
  }
 
@@ -11,14 +11,15 @@
  {
      int ret = 0;
 
++    static char html_option [] = "--html";
 +    if (argc == 2 && (!g_ascii_strncasecmp (argv [1], "https://", 8) ||
 +                      !g_ascii_strncasecmp (argv [1], "http://", 7)))
 +    {
-+        char *args [] = { "--html", argv [1], NULL };
++        char *args [] = { html_option, argv [1], NULL };
 +        return hax_html (2, args);
 +    }
 +    if (argc > 1 && !strcmp (argv [1], "-html"))
-+        argv [1] = "--html";
++        argv [1] = html_option;
 +    if (argc > 1 && !strcmp (argv [1], "--html"))
 +        return hax_html (argc - 1, argv + 1);
 +    if (argc > 1 && (!strcmp (argv [1], "--app") || !strcmp (argv [1], "--apps")))
@@ -41,3 +42,14 @@
  static void
  end_passthrough (ChafaPassthroughEncoder *ptenc)
  {
+--- tools/chafa/chicle-file-mapping.c
++++ tools/chafa/chicle-file-mapping.c
+@@ -242,3 +242,7 @@
+-#ifdef HAVE_GETRANDOM
++#if defined(__ANDROID__) && __ANDROID_API__ < 28
++    /* Termux can link getrandom even when the target headers omit it. */
++    arc4random_buf (&u64, sizeof u64);
++    len = sizeof u64;
++#elif defined(HAVE_GETRANDOM)
+     len = getrandom ((void *) &u64, sizeof (guint64), GRND_NONBLOCK);
+ #endif
