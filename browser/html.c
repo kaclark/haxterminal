@@ -24,7 +24,6 @@ JsonObject *host_app;
 const char *host_runtime;
 gboolean shared_profile, app_logins, inline_view;
 int browser_start(int argc, char **argv);
-typedef GString *(*FrameEncoder)(const guint8 *, int, int, int, int, int, guint);
 
 static struct {
     FrameEncoder encode;
@@ -797,37 +796,24 @@ static char *default_app_profile(void) {
 
 // Only the installed app records are read from the source browser profile.
 // Clear the catalog context before browser_start initializes its own profile.
-static JsonObject *catalog(const char *profile, const char *query, const char *target) {
+static JsonObject *catalog(const char *profile, const char *query, const char *target, gboolean plain) {
     if (!*profile || strlen(profile) > 40 ||
         strspn(profile, G_CSET_A_2_Z G_CSET_a_2_z G_CSET_DIGITS "_-") != strlen(profile))
         return failure("Invalid Haxbrowser profile name");
     browser.profile = g_strdup(profile);
     browser.dir = g_build_filename(g_get_user_data_dir(), "haxbrowser", profile, NULL);
     JsonObject *info = inline_lookup(query, target);
+    if (!query && !has(info, "error")) print_apps(info, plain ? NULL : page.encode);
     g_clear_pointer(&browser.dir, g_free);
     g_clear_pointer(&browser.profile, g_free);
     return info;
-}
-
-static void print_apps(JsonObject *catalog_info) {
-    JsonArray *apps = json_object_get_array_member(catalog_info, "apps");
-    if (!json_array_get_length(apps)) g_print("No installed web apps in this profile.\n");
-    for (guint i = 0; i < json_array_get_length(apps); i++) {
-        JsonObject *info = json_array_get_object_element(apps, i);
-        g_autoptr(GString) name = g_string_new(NULL);
-        for (const char *p = str(info, "name"); *p; p = g_utf8_next_char(p)) {
-            gunichar c = g_utf8_get_char(p);
-            if (g_unichar_isprint(c)) g_string_append_unichar(name, c);
-        }
-        g_print("%-18s %s\n", str(info, "keyword"), name->str);
-    }
 }
 
 int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     setlocale(LC_ALL, "");
     g_set_prgname("haxchafa");
     g_autofree char *agent = NULL, *profile = NULL, *query = NULL;
-    gboolean listing = FALSE, desktop = FALSE;
+    gboolean listing = FALSE, plain = FALSE, desktop = FALSE;
     page.limit = 4096;
     page.ticket = g_random_int();
     page.id = g_random_int_range(1, 1 << 24);
@@ -836,6 +822,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         {"desktop", 0, 0, G_OPTION_ARG_NONE, &desktop, "Open the same app in a Haxbrowser window", NULL},
         {"shared", 0, 0, G_OPTION_ARG_NONE, &shared_profile, "Use the Haxbrowser profile for site data and saved logins", NULL},
         {"apps", 0, 0, G_OPTION_ARG_NONE, &listing, "List installed Haxbrowser apps", NULL},
+        {"plain", 0, 0, G_OPTION_ARG_NONE, &plain, "List apps as plain text without logos", NULL},
         {"app", 0, 0, G_OPTION_ARG_STRING, &query, "Launch an installed web app inline", "KEYWORD"},
         {"profile", 0, 0, G_OPTION_ARG_STRING, &profile, "Override HAXCHAFA_PROFILE or the configured app profile", "NAME"},
         {"rows", 0, 0, G_OPTION_ARG_INT, &page.limit, "Maximum page height in terminal rows", "N"},
@@ -843,7 +830,9 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         {"agent", 0, 0, G_OPTION_ARG_STRING, &agent, "Enable haxctl on this profile", "NAME"},
         {0}
     };
-    g_autoptr(GOptionContext) parser = g_option_context_new(argc > 1 && !strcmp(argv[1], "--app") ? "[PATH|URL]" : "URL|FILE|--demo");
+    const char *usage = argc > 1 && !strcmp(argv[1], "--apps") ? "--apps" :
+                        argc > 1 && !strcmp(argv[1], "--app") ? "[PATH|URL]" : "URL|FILE|--demo";
+    g_autoptr(GOptionContext) parser = g_option_context_new(usage);
     g_option_context_add_main_entries(parser, opts, NULL);
     g_autoptr(GError) err = NULL;
     if (argc == 3 && !strcmp(argv[1], "--app") && !strcmp(argv[2], "--help")) {
@@ -852,11 +841,11 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         return 0;
     }
     if (!g_option_context_parse(parser, &argc, &argv, &err) ||
-        (listing && (query || argc != 1 || agent || page.once)) ||
+        (plain && !listing) || (listing && (query || argc != 1 || agent || page.once)) ||
         (query && argc > 2) || (!listing && !query && (argc != 2 || profile)) ||
         page.limit < 1 || page.limit > 4096) {
         g_printerr("Usage: haxchafa --html [--rows N] [--print] [--agent NAME] URL|FILE|--demo\n"
-                   "       haxchafa --apps [--profile NAME]\n"
+                   "       haxchafa --apps [--plain] [--profile NAME]\n"
                    "       haxchafa --app KEYWORD [--desktop] [--shared] [--profile NAME] [PATH|URL]\n");
         return 2;
     }
@@ -869,12 +858,12 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     g_autoptr(JsonObject) info = NULL;
     if (listing || query) {
         if (!profile) profile = default_app_profile();
-        info = catalog(profile, query, argc == 2 ? argv[1] : NULL);
+        info = catalog(profile, query, argc == 2 ? argv[1] : NULL, plain);
         if (has(info, "error")) {
             g_printerr("haxchafa: %s. Try haxchafa --apps\n", str(info, "error"));
             return 2;
         }
-        if (listing) { print_apps(info); return 0; }
+        if (listing) return 0;
         host_app = info;
         // Use the catalog profile for saved passwords. Private pages,
         // one-shot renders and sessions with agent input never attach autofill.

@@ -1,4 +1,5 @@
 """Launch a registered loopback PWA in a real PTY. All browser data is disposable."""
+import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -106,6 +107,39 @@ def leave():
     raise AssertionError("Did not return to shell")
 
 
+def test_grid():
+    folder = tmp/"haxbrowser/grid/webapps"
+    folder.mkdir(parents=True)
+    for keyword, name in [("daily", "Amber News"), ("mix", "Music Box"), ("read", "My\nReader")]:
+        url = f"{origin}/{keyword}/"
+        key = hashlib.sha256(("grid\n"+url).encode()).hexdigest()
+        (folder/(key+".json")).write_text(json.dumps(dict(app_id=key, keyword=keyword, name=name,
+                                                          start_url=url, scope=url, manifest_id=url)))
+        if keyword == "daily":
+            # A one-pixel green PNG. The other icons are corrupt or missing.
+            (folder/(key+".png")).write_bytes(base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQ2N0FAAJ8AW6e8jbiAAAAAElFTkSuQmCC"))
+        if keyword == "mix":
+            (folder/(key+".png")).write_bytes(b"broken")
+    args = [chafa, "--apps", "--profile", "grid"]
+    listing = subprocess.check_output(args, text=True)
+    assert listing == subprocess.check_output([*args, "--plain"], text=True)
+    assert listing.split() == ["daily", "Amber", "News", "mix", "Music", "Box", "read", "MyReader"]
+    for cols, mode, rows in [(80, "", 1), (38, "", 2), (20, "", 3), (80, "--plain", 0)]:
+        ctl("resize", str(cols), "30")
+        before = ctl("status")["image_frames"]
+        ctl("run", rf"printf '\033[2J\033[H'; haxchafa --apps --profile grid {mode} && printf 'grid-%s\n' ok")
+        ctl("wait", "grid-ok", "6000")
+        state = ctl("status")
+        assert state["image_frames"] == before+rows and not state["mouse"]
+        labels = ctl("read")["text"]
+        assert all(word in labels for word in ("daily", "mix", "read"))
+        for name in ("Amber News", "Music Box", "MyReader"):
+            assert (name in labels) == (mode == "--plain")
+    ctl("resize", "80", "24")
+    print("PWA logo grid, width, text labels and plain output passed")
+
+
 def test_tabs():
     def until(check):
         for _ in range(120):
@@ -202,6 +236,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
             if (tmp/"run/haxterminal/default.sock").exists():
                 break
             time.sleep(.02)
+        test_grid()
         launch("/reader/login")
         ctl("send", "demo")
         # Rapid changes should preserve the running page, form and focus.

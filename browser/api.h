@@ -12,3 +12,6 @@ typedef struct {
     JsonObject *(*state)(void);
     void (*shutdown)(void);
 } BrowserAPI;
+
+typedef GString *(*FrameEncoder)(const guint8 *, int, int, int, int, int, guint);
+void print_apps(JsonObject *catalog, FrameEncoder encode_frame);

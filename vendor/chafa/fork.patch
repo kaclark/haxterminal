@@ -17,7 +17,7 @@
 +        return hax_html (argc, argv);
 +    if (argc == 2 && !strcmp (argv [1], "--help"))
 +        g_print ("Haxterminal: haxchafa --html [--rows N] [--print] [--agent NAME] URL|FILE|--demo\n"
-+                 "             haxchafa --apps | --app KEYWORD [--desktop] [--shared] [--profile NAME] [PATH|URL]\n\n");
++                 "             haxchafa --apps [--plain] [--profile NAME] | --app KEYWORD [--desktop] [--shared] [--profile NAME] [PATH|URL]\n\n");
      proc_init ();
 
      if (!chicle_parse_options (&argc, &argv))
