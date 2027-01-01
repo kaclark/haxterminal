@@ -104,7 +104,9 @@
 <div popover id="guide" aria-labelledby="tg" class="panel">
   <button class="close" popovertarget="guide" aria-label="Close">×</button>
   <h2 id="tg">Install guide</h2>
-  <p>For the complete workspace, start with Haxbrowser and its haxmcp helper. Next install Haxterminal with browser support, then Hax8.</p>
+  <p>Install all three apps with one command. The <a href="https://github.com/kaclark/haxterminal/blob/main/install.sh">shell installer</a> detects your OS and CPU, then checks each download against the <a href="https://github.com/kaclark/haxterminal/releases/latest">GitHub release</a> checksums.</p>
+  <pre class="install-command"><code>curl -fsSL https://gethax.piprocess.org/install.sh | sh</code></pre>
+  <p>Run as your regular user. If a matching build is unavailable, the installer stops before copying any files. For manual installation, use the steps below.</p>
   <section><h3><svg><use href="#linux"/></svg>Linux</h3>
     <p>Use <code>uname -m</code> to check your CPU. Choose ARM64 for aarch64. Download the archive and checksum together. Run <code>sha256sum -c NAME.tar.gz.sha256</code> in Downloads, then extract the archive and follow its README.</p>
   </section>

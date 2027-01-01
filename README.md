@@ -9,7 +9,7 @@ Visit [Hax Suite](https://gethax.piprocess.org/) for desktop downloads and the i
 Download the [installer](install.sh) and run it as your regular user. It installs Haxbrowser, browser-enabled Haxterminal and Hax8 together. Hax8 also needs a signed-in Codex CLI.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kaclark/haxterminal/main/install.sh -o install.sh && sh install.sh
+curl -fsSL https://gethax.piprocess.org/install.sh -o install.sh && sh install.sh
 ```
 
 Run `sh install.sh --dry-run` to list matching [GitHub release assets](https://github.com/kaclark/haxterminal/releases). Pass `haxterminal` or `haxbrowser` for just that app. Use `--tag suite-VERSION` to pin a release. The installer checks every selected SHA-256 digest before copying any files. Existing files are backed up under `~/.local/share/hax/backups.noindex/`.

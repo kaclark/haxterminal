@@ -17,6 +17,12 @@ The current HTTPS endpoint forwards to loopback port 7655. Keep that route in pl
 
 The facil.io C service renders the catalog on each request. The ink swatches run [client.c](client.c) compiled to WebAssembly. The [browser bridge](public/bridge.js) connects the canvas and install prompt. A small [service worker](public/sw.js) keeps the guide and artwork available offline. Downloads require a connection. The [service worker registration API](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/register) requires a secure context. Bump the worker cache version when changing the cached asset list.
 
+## Install from GitHub
+
+Run `curl -fsSL https://gethax.piprocess.org/install.sh | sh` for the suite. The short address redirects to the [installer on main](../install.sh). Use `sh install.sh --dry-run` in the checkout to check availability. Run `python3 tests/installer.py` from the repository root on Linux for the offline installer tests.
+
+The public catalog and GitHub Releases update separately. After uploading and verifying archives, follow the [release handoff](../docs/macbook-release.md#4-upload-to-linux-and-publish-on-github) to update `site/github-release.sha256` and push a fresh `suite-*` tag. Keep one record for each supported app, operating system and CPU. Choose ZIP for macOS installer builds. The website also accepts DMG for manual installation.
+
 ## Upload a release
 
 Use SSH access to the Linux machine. The public web server has a read-only mount and no upload endpoint. Run the commands below on the build machine. Replace the SSH host alias and checkout path if yours differ. The public web address only serves HTTPS.

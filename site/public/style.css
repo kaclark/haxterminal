@@ -69,6 +69,7 @@ footer a:hover,footer button:hover,.panel a:hover,.panel button:hover{color:#b52
 .panel section+section{border-top:0;padding-top:0}
 .panel h3{gap:8px;margin-bottom:8px;font-size:19px}
 .panel p{color:#49443e}
+.install-command{padding:13px;color:#f8f8f8;background:#191919;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;font:14px/1.6 monospace}
 .panel a,.panel>button:last-child{font-weight:620;text-decoration:underline;text-underline-offset:3px}
 .panel>button:last-child{margin-left:18px}
 .package{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;margin-top:12px}

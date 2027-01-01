@@ -91,6 +91,12 @@ static void request(http_s *h) {
     if (strncmp(path.data, "/downloads/", 11)) HEADER(h, "cache-control", "no-cache");
     HEADER(h, "content-security-policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     if (!path.len || path.data[0] != '/' || strlen(path.data) != path.len) goto missing;
+    if (!strcmp(path.data, "/install.sh")) {
+        h->status = 302;
+        HEADER(h, "location", "https://raw.githubusercontent.com/kaclark/haxterminal/main/install.sh");
+        http_finish(h);
+        return;
+    }
     if (!strcmp(path.data, "/") || !strcmp(path.data, "/index.html")) {
         index_page(h, head);
         return;
