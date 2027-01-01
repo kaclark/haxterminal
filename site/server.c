@@ -2,6 +2,7 @@
 #include <http.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -78,6 +79,51 @@ static void index_page(http_s *h, int head) {
     free(html);
 }
 
+// Media players probe with bytes=0-1 and seek with open-ended ranges.
+// Ignore malformed or multipart requests and serve the complete file.
+static int video_range(http_s *h, size_t size, size_t *first, size_t *last) {
+    FIOBJ header = fiobj_hash_get2(h->headers, fiobj_hash_string("range", 5));
+    if (!header || !FIOBJ_TYPE_IS(header, FIOBJ_T_STRING)) return 0;
+    fio_str_info_s range = fiobj_obj2cstr(header);
+    if (range.len < 8 || strncmp(range.data, "bytes=", 6)) return 0;
+    const char *start = range.data + 6;
+    const char *dash = start + strspn(start, "0123456789");
+    if (*dash != '-') return 0;
+    const char *end = dash + 1;
+    if (end + strspn(end, "0123456789") != range.data + range.len) return 0;
+    if (dash == start) {
+        size_t suffix = strtoull(end, NULL, 10);
+        *first = suffix >= size ? 0 : size - suffix;
+        *last = size - 1;
+    } else {
+        *first = strtoull(start, NULL, 10);
+        *last = *end ? strtoull(end, NULL, 10) : size - 1;
+        if (*last >= size) *last = size - 1;
+    }
+    return 1;
+}
+
+static void send_video(http_s *h, int fd, size_t size) {
+    size_t first, last;
+    if (!video_range(h, size, &first, &last)) {
+        http_sendfile(h, fd, size, 0);
+        return;
+    }
+    char value[96];
+    if (first >= size || first > last) {
+        snprintf(value, sizeof value, "bytes */%zu", size);
+        HEADER(h, "content-range", value);
+        h->status = 416;
+        close(fd);
+        http_finish(h);
+        return;
+    }
+    snprintf(value, sizeof value, "bytes %zu-%zu/%zu", first, last, size);
+    HEADER(h, "content-range", value);
+    h->status = 206;
+    http_sendfile(h, fd, last - first + 1, first);
+}
+
 static void request(http_s *h) {
     fio_str_info_s path = fiobj_obj2cstr(h->path);
     fio_str_info_s method = fiobj_obj2cstr(h->method);
@@ -88,16 +134,17 @@ static void request(http_s *h) {
         return;
     }
     HEADER(h, "x-content-type-options", "nosniff");
-    if (strncmp(path.data, "/downloads/", 11)) HEADER(h, "cache-control", "no-cache");
     HEADER(h, "content-security-policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     if (!path.len || path.data[0] != '/' || strlen(path.data) != path.len) goto missing;
     if (!strcmp(path.data, "/install.sh")) {
+        HEADER(h, "cache-control", "no-cache");
         h->status = 302;
         HEADER(h, "location", "https://raw.githubusercontent.com/kaclark/haxterminal/main/install.sh");
         http_finish(h);
         return;
     }
     if (!strcmp(path.data, "/") || !strcmp(path.data, "/index.html")) {
+        HEADER(h, "cache-control", "no-cache");
         index_page(h, head);
         return;
     }
@@ -120,6 +167,7 @@ static void request(http_s *h) {
     static const struct { const char *suffix, *type; } types[] = {
         {".css", "text/css"}, {".js", "text/javascript"}, {".wasm", "application/wasm"},
         {".svg", "image/svg+xml"}, {".webp", "image/webp"}, {".png", "image/png"},
+        {".mp4", "video/mp4"}, {".webm", "video/webm"},
         {".webmanifest", "application/manifest+json"}, {".woff2", "font/woff2"}
     };
     const char *suffix = strrchr(asset, '.');
@@ -132,11 +180,15 @@ static void request(http_s *h) {
         struct stat st;
         if (fstat(fd, &st) || !S_ISREG(st.st_mode)) { close(fd); break; }
         HEADER(h, "content-type", types[i].type);
+        int video = !strncmp(types[i].type, "video/", 6);
+        if (video) HEADER(h, "accept-ranges", "bytes");
+        HEADER(h, "cache-control", video ? "public, max-age=3600" : "no-cache");
         if (head) {
             close(fd);
             http_set_header(h, HTTP_HEADER_CONTENT_LENGTH, fiobj_num_new(st.st_size));
             http_finish(h);
-        } else http_sendfile(h, fd, st.st_size, 0);
+        } else if (video) send_video(h, fd, st.st_size);
+        else http_sendfile(h, fd, st.st_size, 0);
         return;
     }
 missing:

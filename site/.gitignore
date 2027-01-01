@@ -1,2 +1,3 @@
 /releases/*
 !/releases/.gitkeep
+/film/__pycache__/

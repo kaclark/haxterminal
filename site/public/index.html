@@ -57,6 +57,14 @@
         </div>
       </div>
     </div>
+    <a class="cinema" href="/launch.mp4" aria-label="Watch the Hax Suite launch film" tabindex="-1">
+      <video muted playsinline preload="none" width="1280" height="720" poster="/launch.webp"
+             aria-label="Hax Suite launch film with a scripted Hax8 edit, Haxterminal’s live shell drawer and Haxbrowser keyboard hints.">
+        <source src="/launch.mp4" type="video/mp4">
+        <source src="/launch.webm" type="video/webm">
+      </video>
+    </a>
+    <a class="watch" href="/launch.mp4"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3v18l15-9z"/></svg>Watch film <span>0:30</span></a>
     <div class="inks" hidden role="group" aria-label="Preview the cover art in a different ink">
       <button title="Full color" aria-label="Full color" aria-pressed="true"></button>
       <button title="Cyan" aria-label="Cyan" aria-pressed="false"></button>
@@ -69,16 +77,40 @@
   <section class="wrap apps" id="apps" aria-label="Applications">
     <article>
       <div class="identity"><img src="/hax8.svg" alt=""><div><h2>Hax8</h2><span>Coding agent</span></div></div>
+      <figure class="demo">
+        <video width="960" height="600" controls muted playsinline loop preload="none" poster="/hax8-demo.webp" aria-label="Hax8 reads theme.css and changes coral to turquoise using scripted replies.">
+          <source src="/hax8-demo.mp4" type="video/mp4">
+          <source src="/hax8-demo.webm" type="video/webm">
+          <a href="/hax8-demo.mp4">Watch the Hax8 demo</a>
+        </video>
+        <figcaption>Scripted CSS edit</figcaption>
+      </figure>
       <p>Give Codex a project. Follow each edit, command, and browser action as it happens.</p>
       <button popovertarget="get-hax8"><svg><use href="#download"/></svg>Get Hax8</button>
     </article>
     <article>
       <div class="identity"><img src="/haxterminal.svg" alt=""><div><h2>Haxterminal</h2><span>Terminal emulator</span></div></div>
+      <figure class="demo">
+        <video width="960" height="600" controls muted playsinline loop preload="none" poster="/haxterminal-demo.webp" aria-label="Haxterminal shows the edited CSS in a shell drawer while Signal Lab keeps running above it.">
+          <source src="/haxterminal-demo.mp4" type="video/mp4">
+          <source src="/haxterminal-demo.webm" type="video/webm">
+          <a href="/haxterminal-demo.mp4">Watch the Haxterminal demo</a>
+        </video>
+        <figcaption>Shell drawer</figcaption>
+      </figure>
       <p>Run shell commands, split panes, and open live web apps right inside your terminal.</p>
       <button popovertarget="get-haxterminal"><svg><use href="#download"/></svg>Get Haxterminal</button>
     </article>
     <article>
       <div class="identity"><img src="/haxbrowser.svg" alt=""><div><h2>Haxbrowser</h2><span>Web browser</span></div></div>
+      <figure class="demo">
+        <video width="960" height="600" controls muted playsinline loop preload="none" poster="/haxbrowser-demo.webp" aria-label="Haxbrowser follows keyboard hints to switch ink colors, then pauses and resumes agent access with F8.">
+          <source src="/haxbrowser-demo.mp4" type="video/mp4">
+          <source src="/haxbrowser-demo.webm" type="video/webm">
+          <a href="/haxbrowser-demo.mp4">Watch the Haxbrowser demo</a>
+        </video>
+        <figcaption>Vim link hints</figcaption>
+      </figure>
       <p>Browse with Vim keys and let an agent work in the same tabs. Press F8 to take back control.</p>
       <button popovertarget="get-haxbrowser"><svg><use href="#download"/></svg>Get Haxbrowser</button>
     </article>
@@ -87,6 +119,21 @@
 <footer>
   <div class="wrap"><strong>Hax Suite</strong><button popovertarget="guide">Install guide</button><a href="https://github.com/kaclark/haxterminal/tree/main/site">GitHub ↗</a></div>
 </footer>
+
+<template id="demo-buttons">
+  <button class="playback">
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path class="play" d="M6 3v18l15-9z"/>
+      <path class="pause" d="M5 4h5v16H5zm9 0h5v16h-5z"/>
+    </svg>
+  </button>
+  <button class="enlarge" aria-haspopup="dialog">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+  </button>
+</template>
+<dialog id="screening" aria-labelledby="demo-title">
+  <form method="dialog"><strong id="demo-title"></strong><button aria-label="Close demo" autofocus>×</button></form>
+</dialog>
 
 <div popover id="get-hax8" aria-labelledby="t8" class="panel">
   <button class="close" popovertarget="get-hax8" aria-label="Close">×</button>

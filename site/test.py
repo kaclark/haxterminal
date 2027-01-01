@@ -36,6 +36,37 @@ def check_termux(page):
         assert 'popovertarget="get-termux"' in product
 
 
+def check_films(page, origin):
+    assert page.count(b'controls muted playsinline loop') == 3
+    for name in ("launch", "hax8-demo", "haxterminal-demo", "haxbrowser-demo"):
+        poster = f"/{name}.webp"
+        assert f'poster="{poster}"'.encode() in page
+        with urllib.request.urlopen(origin + poster, timeout=5) as response:
+            assert response.read(12)[8:] == b"WEBP"
+        for ext in ("mp4", "webm"):
+            path = f"{name}.{ext}"
+            assert f'src="/{path}" type="video/{ext}"'.encode() in page
+            url = origin + "/" + path
+            data = (ROOT / "public" / path).read_bytes()
+            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=5) as r:
+                assert r.headers["Content-Type"] == f"video/{ext}"
+                assert r.headers["Accept-Ranges"] == "bytes"
+                assert int(r.headers["Content-Length"]) == len(data)
+            for spec, start, stop in (("0-1", 0, 2), ("-64", len(data) - 64, len(data)),
+                                      ("2048-", 2048, len(data))):
+                req = urllib.request.Request(url, headers={"Range": f"bytes={spec}"})
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    assert r.status == 206 and r.read() == data[start:stop]
+                    assert r.headers["Content-Range"] == f"bytes {start}-{stop-1}/{len(data)}"
+            req = urllib.request.Request(url, headers={"Range": f"bytes={len(data)}-"})
+            try:
+                urllib.request.urlopen(req, timeout=5)
+            except urllib.error.HTTPError as e:
+                assert e.code == 416 and e.headers["Content-Range"] == f"bytes */{len(data)}"
+            else:
+                raise AssertionError("Expected an unsatisfiable video range")
+
+
 def check(directory, origin):
     def get(path):
         with urllib.request.urlopen(origin + path, timeout=5) as response:
@@ -51,6 +82,7 @@ def check(directory, origin):
         raise RuntimeError("Could not connect to server")
     assert page.count(b"No build published") == 6
     check_termux(page)
+    check_films(page, origin)
     assert get("/client.wasm").startswith(b"\x00asm")
     manifest = json.loads(get("/suite.webmanifest"))
     for item in manifest["shortcuts"]:
@@ -88,7 +120,7 @@ def check(directory, origin):
             assert e.code == 404
         else:
             raise AssertionError(path)
-    print("Passed Termux guide and downloads, desktop catalog, icons, WASM, six package uploads, checksums and version rollover")
+    print("Passed film and preview ranges, Termux guide, desktop catalog, icons, WASM, six uploads, checksums and version rollover")
 
 
 if __name__ == "__main__":

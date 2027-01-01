@@ -2,6 +2,19 @@
 
 [Open the site](https://gethax.piprocess.org/) or run `haxchafa https://gethax.piprocess.org/` in a current Haxterminal. Older builds use `haxchafa --html https://gethax.piprocess.org/`.
 
+## Launch film and demos
+
+Hover over the eye for the 30-second launch film. Click the eye or choose **Watch film** to open the player. The three app previews loop silently while visible. Use the pause button on any preview or enlarge it to watch from the start. Reduced motion and data saver disable automatic playback when the browser reports those preferences. The PWA stores the posters offline. Playback requires a connection.
+
+The clips show Linux builds on an isolated display at 960 × 600. Hax8 runs a scripted exchange that reads and edits a real sample stylesheet. Haxterminal runs `haxchafa --html --demo` and opens its shell drawer with Ctrl+Shift+J to show that file. Haxbrowser uses Vim hints on the release site and toggles agent access with F8.
+
+To regenerate the film from the three MP4 recordings, install FFmpeg with libx264 and libvpx, Cairo, Pango, DejaVu Sans Mono and uv. From the repo root run the following in a temporary working directory. The renderer writes the MP4, WebM and poster to `site/public/`. The Manim chapter lengths and FFmpeg timings assume the current captures.
+
+```sh
+render="$PWD/site/film/render.sh"
+(cd "$(mktemp -d)" && uv run --no-project --with manim==0.22.1 --with fonttools --with brotli sh "$render")
+```
+
 ## Appearance and launcher icons
 
 The page follows the system color scheme. Use the moon or sun button to save a preference for this site. The installed PWA uses the red H. Its download shortcuts use the same artwork as each desktop app. Platforms that mask their own icons use a full-bleed red tile.

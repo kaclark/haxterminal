@@ -1,7 +1,8 @@
 // Cache only the guide and UI. Packages and checksums always use the network.
-const version = 'hax-suite-4';
+const version = 'hax-suite-5';
 const shell = ['/', '/style.css', '/bridge.js', '/client.wasm', '/eye.webp',
   '/inter-tight.woff2', '/mark.svg', '/hax8.svg', '/haxterminal.svg', '/haxbrowser.svg',
+  '/launch.webp', '/hax8-demo.webp', '/haxterminal-demo.webp', '/haxbrowser-demo.webp',
   '/maskable-512.png', '/hax8-192.png', '/haxterminal-192.png', '/haxbrowser-192.png',
   '/icon-180.png', '/icon-192.png', '/icon-512.png', '/suite.webmanifest'];
 self.addEventListener('install', event =>
