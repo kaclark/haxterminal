@@ -4,6 +4,21 @@ A partial C port of [kitty](https://github.com/kovidgoyal/kitty) for Linux and m
 
 Visit [Hax Suite](https://gethax.piprocess.org/) for desktop downloads and the install guide. The [release site documentation](site/README.md) covers running the container, packaging Linux builds and uploading Linux and macOS releases.
 
+## Install Hax Suite
+
+Download the [installer](install.sh) and run it as your regular user. It installs Haxbrowser, browser-enabled Haxterminal and Hax8 together. Hax8 also needs a signed-in Codex CLI.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kaclark/haxterminal/main/install.sh -o install.sh && sh install.sh
+```
+
+Run `sh install.sh --dry-run` to list matching [GitHub release assets](https://github.com/kaclark/haxterminal/releases). Pass `haxterminal` or `haxbrowser` for just that app. Use `--tag suite-VERSION` to pin a release. The installer checks every selected SHA-256 digest before copying any files. Existing files are backed up under `~/.local/share/hax/backups.noindex/`.
+
+- Linux builds target Ubuntu 24.04. Use `sh install.sh --with-deps` to install the runtime libraries with apt. Commands go in `~/.local/bin` by default. Add it to your PATH if needed.
+- On macOS, Haxterminal and Haxbrowser go in `/Applications`, Hax8 in `~/Applications` and CLI tools in `~/.local/bin`. The installer selects Apple silicon even from a Rosetta shell. See the [MacBook release handoff](docs/macbook-release.md) for preparing Mac packages.
+
+The installer stops if the selected release lacks a matching build for your OS and CPU. Check availability before installing.
+
 ## Build and run
 
 ### macOS

@@ -1,0 +1,32 @@
+name: Publish Hax Suite
+on:
+  push:
+    tags: ['suite-*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the selected public builds before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/contents/site/github-release.sha256?ref=$GITHUB_SHA" \
+            --jq .content | base64 -d > SHA256SUMS
+          test -s SHA256SUMS
+          assets=()
+          while read -r sha file; do
+            [[ $sha =~ ^[a-f0-9]{64}$ ]]
+            [[ $file =~ ^(hax8|haxterminal|haxbrowser)-(linux|macos)-(x86_64|arm64)-[0-9][a-zA-Z0-9.-]*\.(tar\.gz|zip)$ ]]
+            curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+              "https://gethax.piprocess.org/downloads/$file" -o "$file"
+            assets+=("$file")
+          done < SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+            --title "Hax Suite ${GITHUB_REF_NAME#suite-}" \
+            --notes "Desktop builds for the platforms in SHA256SUMS. See the [installer and platform requirements](https://github.com/$GH_REPO#install-hax-suite)." \
+            SHA256SUMS "${assets[@]}"
