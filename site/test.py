@@ -34,7 +34,11 @@ def check(directory, origin):
         raise RuntimeError("Could not connect to server")
     assert page.count(b"No build published") == 6
     assert get("/client.wasm").startswith(b"\x00asm")
-    for icon in json.loads(get("/suite.webmanifest"))["icons"]:
+    manifest = json.loads(get("/suite.webmanifest"))
+    for item in manifest["shortcuts"]:
+        assert f'id="{item["url"].split("#")[1]}"'.encode() in page
+        assert get(item["icons"][0]["src"]).startswith(b"\x89PNG")
+    for icon in manifest["icons"]:
         assert get(icon["src"]).startswith(b"\x89PNG")
 
     linux = directory / "example.tar.gz"

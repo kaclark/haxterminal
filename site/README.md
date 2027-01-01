@@ -2,6 +2,12 @@
 
 [Open the site](https://gethax.piprocess.org/) or run `haxchafa https://gethax.piprocess.org/` in a current Haxterminal. Older builds use `haxchafa --html https://gethax.piprocess.org/`.
 
+## Appearance and launcher icons
+
+The page follows the system color scheme. Use the moon or sun button to save a preference for this site. The installed PWA uses the red H. Its download shortcuts use the same artwork as each desktop app. Platforms that mask their own icons use a full-bleed red tile.
+
+Run `site/icons.sh` from the Haxterminal root with `rsvg-convert` and sibling checkouts of Scribe and Haxbrowser. Edit the original artwork in `scribe/linux/hax8.svg`, `haxterminal/assets/haxterminal.svg`, `haxbrowser/assets/haxbrowser.svg` or the suite’s `site/public/mark.svg` and `maskable.svg`. Commit the generated web icons with changes to those sources.
+
 ## Run on the Linux host
 
 From the Haxterminal checkout, start the service with Docker Compose.

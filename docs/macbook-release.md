@@ -16,7 +16,7 @@ uname -m
 sysctl -n hw.optional.arm64
 ```
 
-An Apple silicon Mac reports 1 for the last command. Use a native arm64 shell and arm64 dependencies there. Publish an x86_64 build only after checking the Intel binaries, linked libraries and execution on Intel. Never relabel an arm64 build. The [Haxterminal adapter](../README.md#optional-haxbrowser-module) currently targets Haxbrowser `d438b5e`. Check any newer revisions for patch compatibility.
+An Apple silicon Mac reports 1 for the last command. Use a native arm64 shell and arm64 dependencies there. Publish an x86_64 build only after checking the Intel binaries, linked libraries and execution on Intel. Never relabel an arm64 build. The [Haxterminal adapter](../README.md#optional-haxbrowser-module) currently targets Haxbrowser `b529829`. Check any newer revisions for patch compatibility.
 
 ## 2. Build and exercise the workspace
 

@@ -2,6 +2,35 @@
 // even if the browser cannot load the WebAssembly module.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 
+// The stylesheet follows the OS by default. Storage can be disabled in private tabs.
+const theme = document.querySelector('#theme');
+const system = matchMedia('(prefers-color-scheme: dark)');
+function setTheme(mode) {
+  if (mode === 'dark' || mode === 'light') document.documentElement.dataset.theme = mode;
+  const dark = (document.documentElement.dataset.theme ?? (system.matches ? 'dark' : 'light')) === 'dark';
+  theme.setAttribute('aria-pressed', dark);
+  theme.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+}
+let savedTheme;
+try { savedTheme = localStorage.getItem('hax-theme'); } catch {}
+setTheme(savedTheme);
+system.addEventListener('change', () => setTheme());
+theme.onclick = () => {
+  const mode = theme.getAttribute('aria-pressed') === 'true' ? 'light' : 'dark';
+  setTheme(mode);
+  try { localStorage.setItem('hax-theme', mode); } catch {}
+};
+theme.hidden = false;
+
+// Installed PWA shortcuts open the matching native download panel.
+function openShortcut() {
+  if (!location.hash.startsWith('#get-')) return;
+  const panel = document.getElementById(location.hash.slice(1));
+  if (panel?.showPopover && !panel.matches(':popover-open')) panel.showPopover();
+}
+addEventListener('hashchange', openShortcut);
+openShortcut();
+
 addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   document.querySelector('#install').addEventListener('click', click => {

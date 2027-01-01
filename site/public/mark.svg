@@ -1,4 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" fill="#f03918"/>
-  <path fill="#fff" d="M42 29h21L48 99H27zm38 0h21L86 99H65zM49 55h32l-4 18H45z"/>
+  <defs>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#ff5026"/><stop offset=".48" stop-color="#b6230a"/><stop offset="1" stop-color="#661405"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".45" cy="1.16" r="1.2">
+      <stop stop-color="#ff5026"/><stop offset=".58" stop-color="#b6230a"/><stop offset="1" stop-color="#761608"/>
+    </radialGradient>
+    <linearGradient id="gloss" x2="0" y2="1">
+      <stop stop-color="#ffe1cd" stop-opacity=".43"/><stop offset="1" stop-color="#ff5026" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#ffe1cd"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="21" fill="url(#rim)"/>
+  <rect x="5" y="5" width="118" height="115" rx="18" fill="url(#glass)" stroke="#ff5026" stroke-width="2"/>
+  <path fill="url(#gloss)" d="M7 24Q7 7 24 7h80q17 0 17 17v21Q80 72 7 65Z"/>
+  <path fill="none" stroke="#ffe1cd" stroke-width="2" opacity=".7" d="M7 39V23Q7 7 24 7h80q17 0 17 17v11M16 113q6 5 14 5h70"/>
+  <path fill="url(#light)" d="M42 29h21L48 99H27zm38 0h21L86 99H65zM49 55h32l-4 18H45z"/>
 </svg>

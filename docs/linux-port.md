@@ -4,7 +4,7 @@ The Linux build supports Haxbrowser tabs, interactive inline HTML, installed web
 
 ## Reproduce the Docker run
 
-Run these commands from Haxterminal with Docker BuildKit and a sibling [Haxbrowser](https://github.com/kaclark/haxbrowser) checkout. The adapter is tested against `d438b5e36aed6e48d3498f2dc43f9b23b3f30e03`. Check the revision with `git -C ../haxbrowser rev-parse HEAD`. Use a separate checkout if your working tree is on another version.
+Run these commands from Haxterminal with Docker BuildKit and a sibling [Haxbrowser](https://github.com/kaclark/haxbrowser) checkout. The adapter is tested against `b529829c0ea5fe3bc14810360c91d2decbedf54c`. Check the revision with `git -C ../haxbrowser rev-parse HEAD`. Use a separate checkout if your working tree is on another version.
 
 ```sh
 docker build --build-context haxbrowser=../haxbrowser -f linux/Dockerfile -t haxterminal-linux .
