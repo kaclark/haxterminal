@@ -7,11 +7,12 @@ die() { printf 'Hax installer: %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<'HELP'
-Usage: sh install.sh [--dry-run] [--tag suite-VERSION] [--with-deps] [suite|hax8|haxbrowser|haxterminal]
+Usage: sh install.sh [--dry-run] [--tag TAG] [--with-deps] [suite|hax8|haxbrowser|haxterminal|haxchafa]
   suite (default) and hax8 install all three apps. Hax8 needs both companions.
+  haxchafa installs the CLI, browser module and demo on Termux.
   Termux builds pinned sources. HAXBROWSER_SRC and SCRIBE_SRC select trusted local trees.
   --dry-run    Resolve packages without downloading or installing them.
-  --tag TAG    Pin a published suite release instead of latest.
+  --tag TAG    Select suite-VERSION on desktop or termux-VERSION for native .deb packages.
   --with-deps  Install Ubuntu 24.04 runtime libraries or Termux build dependencies.
   HAX_PREFIX   Install directory on Linux ($HOME/.local) or Termux ($PREFIX).
 HELP
@@ -26,6 +27,7 @@ fetch() {
 # The published manifest contains exactly one file per app, OS and CPU.
 resolve() {
     pattern="^$1-$os-$arch-[0-9][A-Za-z0-9.-]*[.]$extension$"
+    if [ "$os" = termux ]; then pattern="^${1}_[0-9][A-Za-z0-9.+~-]*_${arch}[.]deb$"; fi
     awk -v pattern="$pattern" '
         NF == 2 && $2 ~ pattern && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ {
             print $1, $2
@@ -198,29 +200,39 @@ termux_install() {
     packages="clang make pkg-config gtk3 json-glib tar"
     modules="gtk+-3.0 json-glib-1.0"
     files=
+    case " $apps " in
+        *" haxbrowser "*|*" haxchafa "*)
+            termux_source haxbrowser 4abf79304d7a14514cc5438e29c3eaa0972330e2 \
+                1e3653c8c11af2d70b2d803b834bf418614a2a7c03bd93753198e00c9e60c8b5 \
+                "${HAXBROWSER_SRC:-}" src assets
+            packages="$packages glib libsecret libsqlite libsoup3 webkit2gtk-4.1"
+            modules="$modules sqlite3 libsecret-1 webkit2gtk-4.1" ;;
+    esac
+    case " $apps " in
+        *" haxterminal "*|*" haxchafa "*)
+            termux_source haxterminal 3dde9fca768601d0aac843c1952f2d28611d1bc6 \
+                bf49474328818b46ad052b926d6a2ae459889dceb3382b442691d367a1a464a9 ""
+            packages="$packages libepoxy libpng zlib"
+            modules="$modules epoxy libpng zlib" ;;
+    esac
     for app in $apps; do
-        files="$files share/applications/$app.desktop share/icons/hicolor/scalable/apps/$app.svg"
+        if [ "$app" != haxchafa ]; then
+            files="$files share/applications/$app.desktop share/icons/hicolor/scalable/apps/$app.svg"
+        fi
         case "$app" in
-            haxbrowser)
-                termux_source haxbrowser 4abf79304d7a14514cc5438e29c3eaa0972330e2 \
-                    1e3653c8c11af2d70b2d803b834bf418614a2a7c03bd93753198e00c9e60c8b5 \
-                    "${HAXBROWSER_SRC:-}" src assets
-                packages="$packages glib libsecret libsqlite libsoup3 webkit2gtk-4.1"
-                modules="$modules sqlite3 libsecret-1 webkit2gtk-4.1"
-                files="$files bin/haxbrowser bin/haxctl bin/haxmcp" ;;
-            haxterminal)
-                termux_source haxterminal 49ad4efaa3b5d6dfa6e1c8bcdca275eeb98e7c8b \
-                    78b83537be4cce62fdf35494494997a1c0e00b7082344536787ebf12b16141f9 ""
-                packages="$packages libepoxy libpng zlib"
-                modules="$modules epoxy libpng zlib"
-                files="$files bin/haxterminal" ;;
+            haxbrowser) files="$files bin/haxbrowser bin/haxctl bin/haxmcp" ;;
+            haxterminal) files="$files bin/haxterminal" ;;
+            haxchafa)
+                packages="$packages patch xz-utils freetype librsvg"
+                modules="$modules freetype2 librsvg-2.0"
+                files="$files bin/haxchafa lib/haxterminal/Haxbrowser.so share/haxterminal/signal.html" ;;
             hax8)
                 termux_source scribe 43b070924301be775217376ef871941e018cb97c \
                     07b272d34ad5543e0fda7a37e1512e06a6f1fa7aca361fdfebe5f5707b15fa58 \
                     "${SCRIBE_SRC:-}" hax8 linux
-                packages="$packages json-c xxd patch zenity termux-tools"
+                packages="$packages json-c xxd zenity termux-tools"
                 modules="$modules json-c"
-                files="$files lib/haxterminal/Haxbrowser.so bin/hax8 bin/hax8-desktop" ;;
+                files="$files bin/hax8 bin/hax8-desktop" ;;
         esac
     done
     if [ "$dry" = yes ]; then return; fi
@@ -241,10 +253,12 @@ termux_install() {
                 make -C "$work/haxterminal" "$@" WITH_BROWSER=0 all test install
                 "$stage/bin/haxterminal" --help >/dev/null
                 configure_launcher "$stage/share/applications/haxterminal.desktop" ;;
+            haxchafa)
+                make -C "$work/haxterminal" "$@" WITH_BROWSER=1 HAXBROWSER="$work/haxbrowser" install-haxchafa
+                "$stage/bin/haxchafa" -f kitty -s 8x4 "$work/haxterminal/assets/haxterminal.svg" > "$work/image"
+                [ -s "$work/image" ] || die "Haxchafa SVG conversion failed"
+                XDG_DATA_HOME="$work/data" "$stage/bin/haxchafa" --apps --plain >/dev/null ;;
             hax8)
-                # The linked tab needs the loadable module, independent of Haxchafa.
-                make -C "$work/haxterminal" "$@" WITH_BROWSER=1 HAXBROWSER="$work/haxbrowser" build/browser/Haxbrowser.so
-                install -Dm755 "$work/haxterminal/build/browser/Haxbrowser.so" "$stage/lib/haxterminal/Haxbrowser.so"
                 make -B -C "$work/scribe" "$@" HAX8_PREFIX="$prefix" install-hax8
                 termux-fix-shebang "$stage/bin/hax8-desktop" ;;
         esac
@@ -255,6 +269,33 @@ termux_install() {
         case "$relative" in bin/*) [ -x "$path" ] || die "Missing executable bit on $relative" ;; esac
     done
     for relative in $files; do put "$stage/$relative" "$prefix/$relative"; done
+}
+
+termux_debs() {
+    [ "$prefix" = /data/data/com.termux/files/usr ] && [ "$prefix" = "$PREFIX" ] ||
+        die "Termux packages require the standard Termux prefix"
+    [ -z "${HAXBROWSER_SRC:-}${SCRIBE_SRC:-}" ] || die "Local sources require a source build without --tag"
+    arch=$(dpkg --print-architecture)
+    [ "$arch" = aarch64 ] || die "Termux packages currently support aarch64 only"
+    if [ "$apps" = haxchafa ]; then apps=haxterminal; fi
+    base=https://github.com/kaclark/haxterminal/releases/download/$tag
+    extension=deb
+    fetch SHA256SUMS
+    for app in $apps; do resolve "$app"; done
+    if [ "$dry" = yes ]; then return; fi
+    set --
+    for app in $apps; do
+        read -r hash file < "$work/$app.selected"
+        fetch "$file"
+        actual=$(sha256sum "$work/$file")
+        [ "${actual%% *}" = "$hash" ] || die "SHA-256 mismatch for $file"
+        [ "$(dpkg-deb -f "$work/$file" Package)" = "$app" ] &&
+            [ "$(dpkg-deb -f "$work/$file" Architecture)" = "$arch" ] ||
+            die "Unexpected package metadata for $file"
+        set -- "$@" "$work/$file"
+    done
+    if [ "$with_deps" = yes ]; then pkg install -y x11-repo; fi
+    apt-get install -y --no-remove "$@"
 }
 
 desktop_install() {
@@ -293,10 +334,10 @@ main() {
             --dry-run) dry=yes ;;
             --with-deps) with_deps=yes ;;
             --tag) shift; tag=${1:-}
-                case "$tag" in suite-?*) ;; *) die 'Expected --tag suite-VERSION' ;; esac
+                case "$tag" in suite-?*|termux-?*) ;; *) die 'Expected --tag suite-VERSION or termux-VERSION' ;; esac
                 case "$tag" in *[!a-zA-Z0-9._-]*) die "Invalid tag" ;; esac ;;
             suite|hax8) apps="haxbrowser haxterminal hax8" ;;
-            haxbrowser|haxterminal) apps=$1 ;;
+            haxbrowser|haxterminal|haxchafa) apps=$1 ;;
             *) die "Unknown option $1. Try --help." ;;
         esac
         shift
@@ -310,7 +351,7 @@ main() {
                     os=termux
                     export TMPDIR=${TMPDIR:-${PREFIX:?Missing Termux PREFIX}/tmp}
                     prefix=${HAX_PREFIX:-${PREFIX:?Missing Termux PREFIX}}
-                    [ "$tag" = latest ] || die "Termux source builds do not support --tag"
+                    case "$tag" in latest|termux-*) ;; *) die "Use --tag termux-VERSION on Termux" ;; esac
                     ;;
             esac ;;
         Darwin) os=macos; extension=zip ;;
@@ -323,9 +364,16 @@ main() {
     backup="$HOME/.local/share/hax/backups.noindex/${work##*/}"
     apps=${apps:-"haxbrowser haxterminal hax8"}
     if [ "$os" = termux ]; then
-        termux_install
+        if [ "$tag" = latest ]; then
+            case "$apps" in *hax8*) apps="haxbrowser haxterminal haxchafa hax8" ;; esac
+            termux_install
+        else
+            termux_debs
+        fi
         if [ "$dry" = yes ]; then return; fi
     else
+        case "$tag" in termux-*) die "Termux packages require native Termux" ;; esac
+        [ "$apps" != haxchafa ] || die "On desktop, install haxterminal to include Haxchafa"
         desktop_install
         if [ "$dry" = yes ]; then return; fi
     fi

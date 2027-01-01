@@ -66,7 +66,7 @@ def run_page(target):
     return state
 
 
-with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.0.0.1", 0), Page) as http:
+with tempfile.TemporaryDirectory(dir=None if sys.platform == "android" else "/tmp") as root, ThreadingHTTPServer(("127.0.0.1", 0), Page) as http:
     tmp = Path(root)
     os.environ.update(XDG_CONFIG_HOME=root, XDG_CACHE_HOME=root+"/cache", XDG_DATA_HOME=root,
                       XDG_RUNTIME_DIR=root, SHELL="/bin/sh", PS1="$ ")
@@ -85,6 +85,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
             ctl("key", "ctrl+c")
             until(lambda: not ctl("status")["mouse"])
         state = run_page("page.html")
+        if sys.platform == "android":
+            until(lambda: ctl("status")["shared_frames"] > 0)
         top = state["cursor_row"] - 12
         y = top * state["cell_height"] + 21
         time.sleep(.3)
@@ -133,6 +135,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
             assert ctl("status")["shared_frames"] > state["shared_frames"]
             ctl("key", "escape")
             until(lambda: not ctl("status")["mouse"])
+        if sys.platform.startswith(("linux", "android")):
             before = ctl("status")
             ctl("run", "HAXCHAFA_STREAM=1 haxchafa --html page.html")
             until(lambda: ctl("status")["image_frames"] > before["image_frames"])

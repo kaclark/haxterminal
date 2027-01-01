@@ -41,6 +41,7 @@ while [ "$1" != -o ]; do url=$1; shift; done
 case "$url" in
   https://github.com/kaclark/haxterminal/releases/latest/download/*) ;;
   https://github.com/kaclark/haxterminal/releases/download/suite-test/*) ;;
+  https://github.com/kaclark/haxterminal/releases/download/termux-test/*) ;;
   *) exit 1;;
 esac
 cp "$ASSETS/${url##*/}" "$2"
@@ -65,12 +66,35 @@ cp "$ASSETS/${url##*/}" "$2"
     assert str(prefix) in check("--dry-run", "haxterminal", **termux)
     for app in ("suite", "hax8"):
         result = check("--dry-run", app, **termux)
+        assert "haxchafa" in result
         assert all(f"{repo} source" in result for repo in ("haxbrowser", "haxterminal", "scribe"))
     for app in ("haxbrowser", "haxterminal"):
         result = check("--dry-run", app, **termux)
         assert result.count(" source ") == 1 and f"{app} source" in result
+    result = check("--dry-run", "haxchafa", **termux)
+    assert "haxbrowser source" in result and "haxterminal source" in result
+    assert "scribe source" not in result
+    check("--dry-run", "haxchafa", ok=False)
     check("--dry-run", "suite", SCRIBE_SRC=str(root / "missing"), ok=False, **termux)
     check("--tag", "suite-test", ok=False, **termux)
+    check("--tag", "termux-test", ok=False)
+    stub("dpkg", "echo aarch64")
+    stub("dpkg-deb", 'case "$3" in Package) basename "$2" | cut -d_ -f1;; Architecture) echo aarch64;; esac')
+    stub("apt-get", 'echo "apt fixture $*"')
+    native = dict(termux, HAX_PREFIX=termux["PREFIX"])
+    desktop_manifest = manifest.read_text()
+    with manifest.open("w") as out:
+        for app in ("hax8", "haxterminal", "haxbrowser"):
+            deb = assets / f"{app}_1_aarch64.deb"
+            deb.write_bytes(archive.read_bytes())
+            print(digest, deb.name, file=out)
+    args = ("--tag", "termux-test")
+    assert check(*args, "--dry-run", **native).count(".deb") == 3
+    assert "apt fixture install -y --no-remove" in check(*args, **native)
+    assert "haxterminal_1_aarch64.deb" in check(*args, "haxchafa", **native)
+    deb.write_bytes(b"wrong")
+    assert "SHA-256 mismatch" in check(*args, ok=False, **native)
+    manifest.write_text(desktop_manifest)
     check(ok=False)  # Missing companion builds
     check("--dry-run", "haxterminal", HOST_ARCH="i686", ok=False)
     check("--dry-run", "haxterminal", HOST_OS="Darwin", ok=False)

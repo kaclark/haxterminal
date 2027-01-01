@@ -60,7 +60,7 @@ def measure(cols, percent):
     raise AssertionError("WebKit did not resize to the requested viewport")
 
 
-with tempfile.TemporaryDirectory(dir="/tmp") as root:
+with tempfile.TemporaryDirectory(dir=None if sys.platform == "android" else "/tmp") as root:
     tmp = Path(root)
     (tmp / "type.html").write_text(page)
     if os.getenv("WAYLAND_DISPLAY") and os.getenv("XDG_RUNTIME_DIR"):

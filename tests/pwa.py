@@ -305,7 +305,7 @@ def test_tabs():
 
 term = Path(sys.argv[1]).resolve()
 chafa = term.with_name("haxchafa") if sys.platform == "darwin" else "haxchafa"
-with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.0.0.1", 0), Site) as http:
+with tempfile.TemporaryDirectory(dir=None if sys.platform == "android" else "/tmp") as root, ThreadingHTTPServer(("127.0.0.1", 0), Site) as http:
     tmp = Path(root)
     os.environ.update(XDG_CONFIG_HOME=root, XDG_CACHE_HOME=root+"/cache", XDG_DATA_HOME=root,
                       XDG_RUNTIME_DIR=root+"/run", SHELL="/bin/sh", PS1="$ ")

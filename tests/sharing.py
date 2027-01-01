@@ -83,7 +83,7 @@ def check(expected, *args, inline=False, busy=False):
         os.close(master)
 
 
-with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.0.0.1", 0), Site) as http:
+with tempfile.TemporaryDirectory(dir=None if sys.platform == "android" else "/tmp") as root, ThreadingHTTPServer(("127.0.0.1", 0), Site) as http:
     tmp = Path(root)
     os.environ.update(XDG_DATA_HOME=root+"/data", XDG_CACHE_HOME=root+"/cache",
                       XDG_CONFIG_HOME=root+"/config", XDG_RUNTIME_DIR=root+"/run")

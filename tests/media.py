@@ -146,7 +146,7 @@ if "--private-x11" not in sys.argv:
     sys.exit(sp.call(["xvfb-run", "-a", sys.executable, __file__, binary, "--private-x11"]))
 os.environ.update(GDK_BACKEND="x11", LIBGL_ALWAYS_SOFTWARE="1", SHELL="/bin/sh", PS1="$ ")
 for mode in (["--software"], []):
-    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+    with tempfile.TemporaryDirectory(dir=None if sys.platform == "android" else "/tmp") as tmp:
         root = Path(tmp)
         os.environ.update(XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=tmp+"/config",
                           XDG_DATA_HOME=tmp+"/data", XDG_CACHE_HOME=tmp+"/cache")
