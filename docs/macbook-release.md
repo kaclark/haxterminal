@@ -69,8 +69,8 @@ version=1.0.0
   set -eu
   cd "$stage"
   for app in */*.app; do codesign --verify --deep --strict "$app"; done
-  for f in */*.app/Contents/MacOS/* haxbrowser/bin/* haxterminal/*.app/Contents/Frameworks/Haxbrowser.dylib; do
-    lipo -verify_arch "$arch" "$f"
+  for f in */*.app/Contents/MacOS/* haxbrowser/bin/* haxterminal/*.app/Contents/Frameworks/Haxbrowser.dylib haxterminal/*.app/Contents/Helpers/HaxTools.app/Contents/MacOS/haxterminal; do
+    lipo "$f" -verify_arch "$arch"
   done
   for product in hax8 haxbrowser haxterminal; do
     archive="$product-macos-$arch-$version.zip"

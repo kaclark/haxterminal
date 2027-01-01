@@ -92,7 +92,7 @@ put() {
 configure_launcher() {
     # Desktop launchers do not necessarily inherit the user's shell PATH.
     bin=$(printf '%s' "$prefix/bin" | sed 's/[\\&|]/\\&/g')
-    sed -i -e "s|/usr/local/bin|$bin|g" -e "s|^Exec=haxterminal$|Exec=\"$bin/haxterminal\"|" "$1"
+    sed -i.bak -e "s|/usr/local/bin|$bin|g" -e "s|^Exec=haxterminal$|Exec=\"$bin/haxterminal\"|" "$1"
 }
 
 linux_payload() {
