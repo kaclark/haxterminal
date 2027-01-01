@@ -81,6 +81,7 @@ New shells expose Haxterminal's PID as `KITTY_PID` so Chafa can detect inline gr
 In a new browser-enabled Haxterminal shell, try
 
 ```sh
+haxchafa https://gethax.piprocess.org/
 haxchafa --html --demo
 haxchafa --html ./report.html
 haxchafa --html --rows 18 http://localhost:3000/

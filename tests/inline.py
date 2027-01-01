@@ -76,6 +76,14 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
     server = subprocess.Popen([binary, "--headless", "-c", "NONE", "-d", root, "/bin/sh"])
     try:
         until(lambda: (tmp/"haxterminal/default.sock").exists())
+        # A lone web URL and the single-dash spelling must bypass Chafa's
+        # local image / opacity option parser.
+        for prefix in ("haxchafa", "haxchafa -html"):
+            previous = ctl("status")["image_frames"]
+            ctl("run", f"{prefix} http://127.0.0.1:{http.server_port}/")
+            until(lambda: ctl("status")["mouse"] and ctl("status")["image_frames"] > previous)
+            ctl("key", "ctrl+c")
+            until(lambda: not ctl("status")["mouse"])
         state = run_page("page.html")
         top = state["cursor_row"] - 12
         y = top * state["cell_height"] + 21

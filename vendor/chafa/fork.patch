@@ -1,6 +1,6 @@
 --- tools/chafa/chafa.c
 +++ tools/chafa/chafa.c
-@@ -1041,10 +1041,19 @@
+@@ -1041,10 +1041,28 @@
      global_path_queue = chicle_path_queue_new ();
  }
 
@@ -11,12 +11,21 @@
  {
      int ret = 0;
 
++    if (argc == 2 && (!g_ascii_strncasecmp (argv [1], "https://", 8) ||
++                      !g_ascii_strncasecmp (argv [1], "http://", 7)))
++    {
++        char *args [] = { "--html", argv [1], NULL };
++        return hax_html (2, args);
++    }
++    if (argc > 1 && !strcmp (argv [1], "-html"))
++        argv [1] = "--html";
 +    if (argc > 1 && !strcmp (argv [1], "--html"))
 +        return hax_html (argc - 1, argv + 1);
 +    if (argc > 1 && (!strcmp (argv [1], "--app") || !strcmp (argv [1], "--apps")))
 +        return hax_html (argc, argv);
 +    if (argc == 2 && !strcmp (argv [1], "--help"))
-+        g_print ("Haxterminal: haxchafa --html [--rows N] [--print] [--agent NAME] URL|FILE|--demo\n"
++        g_print ("Haxterminal: haxchafa https://example.org/\n"
++                 "             haxchafa --html [--rows N] [--print] [--agent NAME] URL|FILE|--demo\n"
 +                 "             haxchafa --apps [--plain] [--profile NAME] | --app KEYWORD [--desktop] [--shared] [--profile NAME] [PATH|URL]\n\n");
      proc_init ();
 
