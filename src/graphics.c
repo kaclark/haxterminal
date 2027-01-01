@@ -156,13 +156,26 @@ static const char *execute(Term *t, Graphics *g, Command c) {
             if (im->id == c.id) { remove_image(g, i); break; }
         }
     }
-    while (g->images->len >= 256 || g->bytes + size > CACHE_LIMIT) remove_image(g, 0);
     Image *im = g_new0(Image, 1);
     im->id = c.id;
     im->surface = surface;
+    // mpv streams anonymous opaque frames into a fixed rectangle. Retire
+    // covered frames before eviction so video cannot displace unrelated IDs.
+    if (c.action == 'T' && c.stationary) {
+        place(t, c, im);
+        if (!c.id && c.format == 24) {
+            for (unsigned i = g->images->len; i--;) {
+                Image *old = g->images->pdata[i];
+                if (!old->id && old->visible && old->row == im->row && old->col == im->col &&
+                    old->rows == im->rows && old->cols == im->cols)
+                    remove_image(g, i);
+            }
+        }
+    }
+    while (g->images->len >= 256 || g->bytes + size > CACHE_LIMIT) remove_image(g, 0);
     g_ptr_array_add(g->images, im);
     g->bytes += size;
-    if (c.action == 'T') place(t, c, im);
+    if (c.action == 'T' && !c.stationary) place(t, c, im);
     return NULL;
 }
 

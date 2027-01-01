@@ -3,9 +3,15 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <glib-unix.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <util.h>
+#else
 #include <pty.h>
+#endif
 #include <pwd.h>
 #include <signal.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -108,13 +114,18 @@ bool pty_start(Pane *p, char **cmd) {
         struct passwd *pw = getpwuid(getuid());
         shell = pw && *pw->pw_shell ? pw->pw_shell : "/bin/sh";
     }
-    char *fallback[] = {(char *)shell, NULL};
+    char *fallback[] = {(char *)shell, app.login_shell ? "-l" : NULL, NULL};
     if (!cmd || !*cmd) cmd = fallback;
     struct winsize size = winsize(&p->term);
     char **env = g_get_environ();
     env = g_environ_setenv(env, "TERM", "xterm-256color", TRUE);
     env = g_environ_setenv(env, "COLORTERM", "truecolor", TRUE);
     env = g_environ_setenv(env, "TERM_PROGRAM", "haxterminal", TRUE);
+    if (app.session) env = g_environ_setenv(env, "HAXTERMINAL_AGENT", "1", TRUE);
+    // Chafa detects the Kitty graphics protocol from the terminal PID.
+    // Keep TERM usable on systems without the xterm-kitty terminfo entry.
+    g_autofree char *pid = g_strdup_printf("%ld", (long)getpid());
+    env = g_environ_setenv(env, "KITTY_PID", pid, TRUE);
     // A new PTY is outside any multiplexer that launched this window.
     env = g_environ_unsetenv(env, "TMUX");
     env = g_environ_unsetenv(env, "TMUX_PANE");
@@ -129,7 +140,13 @@ bool pty_start(Pane *p, char **cmd) {
         signal(SIGHUP, SIG_DFL);
         signal(SIGINT, SIG_DFL);
         signal(SIGQUIT, SIG_DFL);
+#ifdef __APPLE__
+        // Darwin's execvp searches PATH using the child's own environment.
+        *_NSGetEnviron() = env;
+        execvp(cmd[0], cmd);
+#else
         execvpe(cmd[0], cmd, env);
+#endif
         const char msg[] = "haxterminal: cannot execute command\n";
         ssize_t ignored = write(2, msg, sizeof msg - 1);
         (void)ignored;

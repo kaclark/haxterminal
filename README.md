@@ -1,16 +1,51 @@
 # haxterminal
 
-A partial C port of [kitty](https://github.com/kovidgoyal/kitty) for Linux. It adapts kitty 0.32.2's keyboard encoder and implements the window, tab, split, configuration, rendering and process management code in C. It uses a bundled copy of libvterm for VT emulation. The executable runs independently of kitty, Python and Go.
+A partial C port of [kitty](https://github.com/kovidgoyal/kitty) for Linux and macOS. It adapts kitty 0.32.2's keyboard encoder and uses a bundled copy of libvterm for VT emulation. The terminal runs independently of kitty, Python and Go.
 
 ## Build and run
 
-On Ubuntu or Debian, install the build dependencies with
+### macOS
+
+With Xcode Command Line Tools and Homebrew installed, run
+
+```sh
+brew install pkgconf gtk+3 libepoxy libpng json-glib librsvg
+make -j
+open build/Haxterminal.app
+```
+
+Run `make install-app` to install or update **Haxterminal** in Finder’s Applications folder. For a per-user installation, run `make install-app APPLICATIONS_DIR="$HOME/Applications"`. The installed copy survives `make clean`.
+
+The app starts a login shell in your home directory. The bundle is signed locally and uses the Homebrew libraries on this Mac. Keep those dependencies installed. No XQuartz server is required.
+
+Use `./haxterminal` to start in the current working directory or to run the CLI and MCP commands below.
+
+#### Optional Haxbrowser module
+
+The Mac build includes an interactive browser when it finds a local Haxbrowser GTK checkout at `../haxbrowser` and WebKitGTK 4.1 at `~/.local/opt/webkitgtk-quartz-*`. Install the browser's build dependencies, including `libsoup`, and build its Quartz version first. You can pass `HAXBROWSER=/path/to/haxbrowser QUARTZ_PREFIX=/path/to/engine` to make. Use `make clean` when switching variants and `make HAXBROWSER= install-app` for a terminal-only build.
+
+The module uses Haxbrowser's GTK interface, WebKit view and control server. The adapter in `browser` patches build copies of the GTK sources, tested with Haxbrowser revision `d438b5e`. Other revisions may require updating the patch. Keep the Quartz engine installed. This local WebKitGTK build lacks the Linux process sandbox, so use care when opening untrusted sites.
+
+With the module enabled, the first build also fetches the pinned Chafa 1.18.3 source release, verifies its SHA-256, and builds the local fork in `build/chafa-1.18.3`. For an offline build, put the release archive at `build/chafa-1.18.3.tar.xz` first. The app adds its own tools to the shell PATH. The fork is called `haxchafa` and leaves any existing `chafa` installation alone.
+
+### Linux
+
+Use `make WITH_BROWSER=1` to include the GTK Haxbrowser tab, Haxchafa and installed web apps. The [Linux port handoff](docs/linux-port.md) covers dependencies, installation and testing. With the matching Haxbrowser checkout at `../haxbrowser`, build and test in Docker with
+
+```sh
+docker build --build-context haxbrowser=../haxbrowser -f linux/Dockerfile -t haxterminal-linux .
+docker run --rm --init haxterminal-linux
+```
+
+For the terminal alone on Ubuntu or Debian, run
 
 ```sh
 sudo apt install build-essential pkg-config libgtk-3-dev libepoxy-dev libpng-dev zlib1g-dev libjson-glib-dev
 make -j
 ./haxterminal
 ```
+
+### Command line
 
 The default command is your shell. You can pass an executable and its arguments directly. Use `--hold` to keep the first pane open after it exits.
 
@@ -21,7 +56,74 @@ The default command is your shell. You can pass an executable and its arguments 
 ./haxterminal --help
 ```
 
-For a per-user installation, run `make install PREFIX="$HOME/.local"`. The binary is installed as `haxterminal`. Existing kitty files are left in place.
+For a per-user Linux installation, run `make install PREFIX="$HOME/.local"`. Include `WITH_BROWSER=1` to install the web tools too. The binary is installed as `haxterminal`. Existing kitty files are left in place.
+
+## Images and video
+
+Run these in a Haxterminal shell. Chafa and mpv are optional external programs.
+
+```sh
+chafa assets/haxterminal.svg
+chafa -f kitty picture.png
+mpv --vo=kitty --vo-kitty-use-shm=no movie.mp4
+```
+
+New shells expose Haxterminal's PID as `KITTY_PID` so Chafa can detect inline graphics. Use `-f symbols` for character art. For mpv, check that `mpv --vo=help` lists `kitty`. Space toggles pause and `q` returns to the shell. Playback sends individual RGB frames through the PTY. Large windows can limit frame rate.
+
+## Inline HTML
+
+In a new browser-enabled Haxterminal shell, try
+
+```sh
+haxchafa --html --demo
+haxchafa --html ./report.html
+haxchafa --html --rows 18 http://localhost:3000/
+haxchafa --html --print ./report.html
+```
+
+The demo runs locally. Hover over a preset, drag the density slider or move over the canvas. Click the plot to hold it. **Esc**, **Ctrl+C** or the **Esc Shell** button stops the app and leaves its last frame above the prompt. Use `--print` to return after one viewport snapshot at page load. Apps that fetch data after load may need interactive mode.
+
+This is a foreground command. A private Haxbrowser WebKit view runs the page and its JavaScript offscreen. Chafa streams changed frames to a single Kitty placement in the normal terminal buffer. Pixel mouse reporting (SGR 1016) carries motion, drag, click and scroll events back to WebKit. Type into focused controls or paste with **⌘V** on macOS or **Ctrl+Shift+V** on Linux. The bottom strip has back, forward and reload controls. Resize the pane to change the viewport. Use a direct PTY with an interactive stdin and stdout.
+
+Use HTTP(S) for SPAs that need an origin, module imports or a development server. On macOS only open trusted content with the local Quartz engine. The inline view uses temporary browser data, suppresses downloads and permission prompts, and supports one foreground page. The final image stays visible in terminal history until cleared or evicted. It does not retain a running browser. For a persistent browser session and native browser UI use **⌘B** or **Ctrl+Shift+B**.
+
+To share a live page with an agent, see [inline controls](docs/agent.md#inline-html). The HTML command requires the bundled Haxbrowser module. Ordinary image conversion still works with `haxchafa -f kitty picture.png`.
+
+## Installed web apps in a terminal
+
+The `--app` command reads the installed apps in Haxbrowser’s `quartz` profile on macOS or `default` on Linux. Choose a different catalog with `--profile NAME`. Use a keyword from `--apps` and optionally provide an in-scope path or URL.
+
+```sh
+haxchafa --apps
+haxchafa --app wikipedia
+haxchafa --app wikipedia /wiki/Joseph_Schumpeter
+haxchafa --apps --profile work
+```
+
+Haxbrowser checks the app identity and launches the PWA in the terminal pane. With no path, the app starts at its registered start URL. The toolbar shows the PWA keyword while the current page is within scope. The desktop installation stays unchanged.
+
+### Share a login
+
+Choose the pair that matches where you first signed in. Close one view before opening the other. Each WebKit store has one owner at a time.
+
+| Where you signed in | Terminal command | Desktop command |
+| --- | --- | --- |
+| Inline PWA | `haxchafa --app wikipedia` | `haxchafa --app wikipedia --desktop` |
+| Regular Haxbrowser profile | `haxchafa --app wikipedia --shared` | `haxbrowser --profile quartz --app wikipedia` |
+
+The paired desktop window runs the bundled Haxbrowser UI. Both views of the inline PWA use `$XDG_DATA_HOME/haxterminal/webapps/APP_ID` (normally under `~/.local/share`). The `--shared` option opens the original Haxbrowser profile directly. It does not import or merge data. Use `--profile NAME` to select another profile. For Linux, replace `quartz` with `default` in the table. To use the standalone profile in a full browser tab, run `haxterminal --browser-profile default` on Linux or `open -n /Applications/Haxterminal.app --args --browser-profile quartz` on macOS. Quit that terminal process to release its profile.
+
+**Saved passwords** use the catalog profile and exact origin through Haxbrowser’s macOS Keychain or Linux Secret Service integration. Focus a compatible login field to fill and submit the form yourself. Review any macOS access prompt and Haxbrowser’s Save or Update dialog. Persistent cookies and local storage survive relaunch subject to the site’s expiration rules. Session-only cookies can expire at exit.
+
+Use a regular terminal without agent control to sign in. Interactive PWAs clear their image on exit. **Esc** or **Ctrl+C** returns to the shell. A one-shot `--print` keeps its snapshot. Saved logins are disabled for inline agent sessions and one-shot output. An enabled agent can still see signed-in site content. Shared and desktop modes reject `--agent`, `--print` and terminals marked as agent-controlled.
+
+## Browser tab
+
+On Linux, **Ctrl+Shift+B** opens Haxbrowser, **Ctrl+Shift+L** opens its address prompt and **Ctrl+Shift+W** closes a web tab. You can also launch with `haxterminal --browser`.
+
+On macOS, press **⌘B** or choose **Shell → Open Haxbrowser** to open or focus the browser. The bottom tab bar switches between the browser and shells. The browser's own tabs are at the top. Use **⌘L** to enter a URL or search, **Ctrl+T** for a web tab, **⌘T** for a terminal tab, and **⌘W** to close the current tab. The last web tab closes the browser view. Haxbrowser's modal controls work here too. Its `:quit` closes browser windows and `:restart` is unavailable in the embedded view.
+
+Regular launches use the separate `haxterminal` profile with browser control paused. Press **F8** to enable or pause it. Agent-enabled windows use a session-specific browser profile with control initially enabled. The browser and shell have separate control interfaces. See the [agent guide](docs/agent.md#embedded-haxbrowser) for discovery and automation.
 
 ## Agent control
 
@@ -43,11 +145,26 @@ Run `./haxterminal mcp --spawn` as an MCP stdio server for a fresh headless sess
 
 ## Controls
 
+On macOS the menu bar provides these shortcuts.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘B | Open or focus Haxbrowser when bundled |
+| ⌘T / ⌘W | Open a tab / close the active pane |
+| ⌘D / ⇧⌘D | Split right / down |
+| ⌘[ / ⌘] | Previous / next pane |
+| ⇧⌘[ / ⇧⌘] | Previous / next tab |
+| ⌘C / ⌘V | Copy selection / paste clipboard |
+| ⌘+ / ⌘− / ⌘0 | Increase / decrease / reset font size |
+| ⌘Q | Quit and close all panes |
+
+The following shortcuts work on both platforms.
 Hold **Ctrl+Shift** with the keys below.
 
 | Key | Action |
 | --- | --- |
-| T | Open a tab |
+| B | Open or focus Haxbrowser in a browser-enabled build |
+| T | Open a shell tab |
 | Left / Right | Previous / next tab |
 | Enter | Split side by side |
 | S | Split top and bottom |
@@ -86,7 +203,7 @@ These settings and `color0` through `color15` are supported. Cursor shapes are `
 
 ## Compatibility
 
-- GTK 3 hosts the window. OpenGL 3.3 batches glyphs from a Pango/Cairo texture atlas. Cairo is also available automatically when GL initialization fails or explicitly with `--software`.
+- GTK 3 hosts the window. On macOS the Quartz backend uses Cairo with Retina-scale glyphs and AppKit menus. On Linux OpenGL 3.3 batches glyphs from a Pango/Cairo texture atlas, with Cairo available automatically when GL initialization fails or explicitly with `--software`.
 - Each pane has an independent PTY with `TERM=xterm-256color` and `COLORTERM=truecolor`. It supports UTF-8, indexed and true color, alternate screens, scrollback, mouse reporting, bracketed paste and focus reporting.
 - The kitty keyboard protocol supports flag queries, setting flags and independent main and alternate screen stacks. Key translation depends on the GDK keyboard layout and input method.
 - The kitty graphics protocol supports direct transfers, chunking, raw RGB/RGBA, zlib-compressed raw pixels, PNGs, queries, placement and deletion by ID or all images. Try `kitten icat --transfer-mode=stream picture.png` if that external client is installed. Each screen keeps up to 256 images within a 96 MiB decoded cache.
@@ -94,11 +211,24 @@ These settings and `color0` through `color15` are supported. Cursor shapes are `
 
 ## Verification
 
-`make test` runs the headless C tests. `make test-agent` uses Python 3's standard library to exercise real PTYs, the control socket, CLI, screenshots and MCP without a display. `make test-gui` additionally requires `xvfb` and `xdotool`. It starts a private X server, launches real shells, types commands and checks PTY dimensions, splits, tab creation, resizing and exit on both rendering paths. The test forces Mesa software GL to avoid requiring a physical GPU.
+`make test` runs the headless C tests. `make test-agent` uses Python 3's standard library to exercise real PTYs, the control socket, CLI, screenshots and MCP without a display.
+
+`make test-gui` on macOS verifies the bundle signature and briefly opens a test window in a logged-in desktop session. It checks rendered pixels, keyboard input, splits, tabs, zoom and quit. Key events stay inside the test process.
+
+`make test-chafa` checks the rendered SVG in the Mac window. `make test-browser` exercises the embedded browser, both agent interfaces and a local test page. It requires the browser module, Python 3, `haxctl` and `haxmcp` on PATH.
+
+`make test-inline` uses a three-pixel target in a Quartz pane to check CSS hover and clicks. A separate PTY test checks a local file, a loopback web app, keyboard input, paste, scroll, resize, snapshots and prompt restoration. It needs the same browser dependencies and `haxctl`.
+
+`make test-pwa` uses a temporary app registration and a loopback login form to verify app identity, deep links, scope validation, login and cookie persistence across launches.
+
+`make test-sharing` checks both storage modes and lock conflicts with disposable profiles. It requires `haxbrowser` on PATH. On macOS it also runs the sibling project’s disposable Keychain tests.
+
+On Linux, pass `WITH_BROWSER=1` for the web tests. The Docker suite also tests the Linux keyring, installed binaries, Wayland, pixel input and mpv. On Linux, `make test-gui` requires `xvfb` and `xdotool`. It starts a private X server, launches real shells, types commands and checks PTY dimensions, splits, tab creation, resizing and exit on both rendering paths. The test forces Mesa software GL to avoid requiring a physical GPU.
 
 ## Sources and licensing
 
 The port is distributed under GPLv3. See [COPYING](COPYING).
 
 - [kitty v0.32.2 key_encoding.c](https://github.com/kovidgoyal/kitty/blob/v0.32.2/kitty/key_encoding.c), copyright Kovid Goyal, is adapted in `src/key_encoding.c`. Changes include the input structure, GLib UTF-8 handling, bounded serialization and keypad digit handling. `src/key_codes.h` contains the functional key enumeration from [kitty's GLFW header](https://github.com/kovidgoyal/kitty/blob/v0.32.2/glfw/glfw3.h) with its license notice.
-- [Neovim's libvterm fork](https://github.com/neovim/libvterm/tree/934bc2fbf21800ac3458a499df8820ca5fb45fd3) is included under its [MIT license](vendor/libvterm/LICENSE). Local changes add keyboard protocol leaders, cursor mode access, image cursor movement, erase and reset notifications, plus parser, UTF-8, repeat and resize bounds checks. Use the bundled sources when building.
+- [Neovim's libvterm fork](https://github.com/neovim/libvterm/tree/934bc2fbf21800ac3458a499df8820ca5fb45fd3) is included under its [MIT license](vendor/libvterm/LICENSE). Local changes add SGR pixel mouse coordinates, keyboard protocol leaders, cursor mode access, image cursor movement, erase and reset notifications, plus parser, UTF-8, repeat and resize bounds checks. Use the bundled sources when building.
+- [Chafa 1.18.3](https://github.com/hpjansson/chafa/tree/1.18.3), copyright Hans Petter Jansson and contributors. The source fork in [vendor/chafa](vendor/chafa) patches the CLI and extends its Kitty canvas encoder. The release archive includes the upstream licenses and third-party notices.

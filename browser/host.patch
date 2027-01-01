@@ -1,0 +1,393 @@
+--- browser.h
++++ browser.h
+@@ -19,5 +19,12 @@
+ } Window;
+
+-extern Window *win;
++extern Window *win, *embedded;
++extern GtkWidget *host_window, *host_page;
++extern JsonObject *host_app;
++extern gboolean shared_profile, app_logins;
++JsonObject *inline_lookup(const char *query, const char *target);
++static inline GtkWidget *window_root(Window *w) {
++    return w == embedded ? host_page : w->window;
++}
+ #define app (*win)
+ GtkNotebook *book(void);
+--- browser.c
++++ browser.c
+@@ -136,4 +136,5 @@
+ static void chrome(Tab *tab) {
+     if (!gtk_widget_get_parent(GTK_WIDGET(tab->view))) return;
++    if (GTK_IS_OFFSCREEN_WINDOW(owner(tab)->window)) return;
+     Window *w = owner(tab);
+     GtkNotebook *nb = GTK_NOTEBOOK(w->book);
+@@ -159,5 +160,5 @@
+     g_autofree char *text =
+         g_strdup_printf("%s  —  Haxbrowser [%s]", title && *title ? title : "New tab", browser.profile);
+-    gtk_window_set_title(GTK_WINDOW(app.window), text);
++    if (win != embedded) gtk_window_set_title(GTK_WINDOW(app.window), text);
+     g_autofree char *progress =
+         webkit_web_view_is_loading(tab->view)
+@@ -236,5 +237,5 @@
+     else
+         gtk_style_context_add_class(ctx, "input");
+-    gtk_widget_set_visible(app.bar, next != COMMAND);
++    gtk_widget_set_visible(app.bar, next != COMMAND && !GTK_IS_OFFSCREEN_WINDOW(app.window));
+     gtk_widget_set_visible(app.entry, next == COMMAND);
+ }
+@@ -367,4 +368,10 @@
+ static WebKitWebView *popup(WebKitWebView *view, WebKitNavigationAction *action, gpointer data) {
+     (void)data;
++    if (GTK_IS_OFFSCREEN_WINDOW(host_window)) {
++        WebKitURIRequest *request = webkit_navigation_action_get_request(action);
++        if (webkit_navigation_action_is_user_gesture(action) && web_url(webkit_uri_request_get_uri(request)))
++            webkit_web_view_load_request(view, request);
++        return NULL;
++    }
+     if (!webkit_navigation_action_is_user_gesture(action) &&
+         !webkit_settings_get_javascript_can_open_windows_automatically(
+@@ -381,5 +388,6 @@
+         WebKitResponsePolicyDecision *response_policy = WEBKIT_RESPONSE_POLICY_DECISION(decision);
+         if (!webkit_response_policy_decision_is_mime_type_supported(response_policy)) {
+-            webkit_policy_decision_download(decision);
++            if (GTK_IS_OFFSCREEN_WINDOW(host_window)) webkit_policy_decision_ignore(decision);
++            else webkit_policy_decision_download(decision);
+             return TRUE;
+         }
+@@ -401,4 +409,5 @@
+ static gboolean script_dialog(WebKitWebView *view, WebKitScriptDialog *dialog, Tab *t) {
+     (void)view;
++    if (GTK_IS_OFFSCREEN_WINDOW(host_window)) return TRUE;
+     WebKitScriptDialogType type = webkit_script_dialog_get_dialog_type(dialog);
+     if (type == WEBKIT_SCRIPT_DIALOG_ALERT && eq(scoped("content.javascript.alert", uri(t)), "false"))
+@@ -411,4 +420,8 @@
+ static gboolean permission(WebKitWebView *view, WebKitPermissionRequest *request, Tab *t) {
+     (void)view;
++    if (GTK_IS_OFFSCREEN_WINDOW(host_window)) {
++        webkit_permission_request_deny(request);
++        return TRUE;
++    }
+     const char *option = NULL, *what = NULL;
+     if (WEBKIT_IS_GEOLOCATION_PERMISSION_REQUEST(request)) {
+@@ -477,5 +490,5 @@
+     if (gtk_notebook_get_n_pages(GTK_NOTEBOOK(owner(tab)->book)) == 1) {
+         if (browser.windows->next) {
+-            gtk_widget_destroy(owner(tab)->window);
++            gtk_widget_destroy(window_root(owner(tab)));
+             return;
+         }
+@@ -541,4 +554,8 @@
+     tab_update(tab);
+     gtk_notebook_set_tab_reorderable(book(), w, TRUE);
++    if (GTK_IS_OFFSCREEN_WINDOW(host_window)) {
++        g_signal_connect(w, "run-file-chooser", G_CALLBACK(gtk_true), NULL);
++        g_signal_connect(w, "context-menu", G_CALLBACK(gtk_true), NULL);
++    }
+     g_signal_connect(w, "notify::favicon", G_CALLBACK(changed), tab);
+     g_signal_connect(w, "notify::title", G_CALLBACK(changed), tab);
+@@ -640,5 +657,5 @@
+     g_object_unref(label);
+     g_object_unref(page);
+-    if (!gtk_notebook_get_n_pages(GTK_NOTEBOOK(from->book))) gtk_widget_destroy(from->window);
++    if (!gtk_notebook_get_n_pages(GTK_NOTEBOOK(from->book))) gtk_widget_destroy(window_root(from));
+     focus_tab(t);
+     gtk_window_present(GTK_WINDOW(target->window));
+@@ -646,7 +663,7 @@
+
+ void quit_browser(gboolean save) {
+-    if (save || enabled("auto_save.session")) session("session-save", "", TRUE);
++    if (!host_app && (save || enabled("auto_save.session"))) session("session-save", "", TRUE);
+     browser.quitting = TRUE;
+-    if (gtk_main_level()) gtk_main_quit();
++    while (browser.windows) gtk_widget_destroy(window_root(browser.windows->data));
+ }
+
+@@ -663,5 +680,5 @@
+     (void)event;
+     (void)data;
+-    if (!browser.windows->next && enabled("auto_save.session")) session("session-save", "", TRUE);
++    if (!host_app && !browser.windows->next && enabled("auto_save.session")) session("session-save", "", TRUE);
+     return FALSE;
+ }
+@@ -670,4 +687,12 @@
+     (void)widget;
+     browser.windows = g_list_remove(browser.windows, w);
++    if (!browser.windows) {
++        // On Quartz the final web process can outlive the GTK event loop.
++        GtkNotebook *nb = GTK_NOTEBOOK(w->book);
++        for (int i = 0; i < gtk_notebook_get_n_pages(nb); i++) {
++            GtkWidget *view = gtk_notebook_get_nth_page(nb, i);
++            webkit_web_view_terminate_web_process(WEBKIT_WEB_VIEW(view));
++        }
++    }
+     if (win == w) win = browser.windows ? browser.windows->data : NULL;
+     if (w->reset) g_source_remove(w->reset);
+@@ -677,9 +702,11 @@
+     g_free(w->reg_action);
+     g_free(w->draft);
++    if (w == embedded) embedded = NULL;
+     g_free(w);
+     if (win) refresh();
+     if (!win) {
+         browser.quitting = TRUE;
+-        if (gtk_main_level()) gtk_main_quit();
++        control_pause(TRUE);
++        if (host_app && !host_window && gtk_main_level()) gtk_main_quit();
+     }
+ }
+@@ -689,13 +716,20 @@
+     app.id = ++browser.last_window;
+     browser.windows = g_list_append(browser.windows, win);
+-    app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+-    gtk_window_set_default_size(GTK_WINDOW(app.window), 1160, 780);
+-    gtk_widget_set_name(app.window, "shell");
+-    g_signal_connect(app.window, "delete-event", G_CALLBACK(before_close), NULL);
+-    g_signal_connect(app.window, "destroy", G_CALLBACK(shutdown_window), win);
+-    g_signal_connect(app.window, "key-press-event", G_CALLBACK(keypress), win);
+-    g_signal_connect(app.window, "focus-in-event", G_CALLBACK(take_focus), win);
+-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+-    gtk_container_add(GTK_CONTAINER(app.window), box);
++    GtkWidget *box;
++    if (!embedded && host_page) {
++        embedded = win;
++        app.window = host_window;
++        box = host_page;
++    } else {
++        app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
++        gtk_window_set_default_size(GTK_WINDOW(app.window), 1160, 780);
++        g_signal_connect(app.window, "delete-event", G_CALLBACK(before_close), NULL);
++        g_signal_connect(app.window, "key-press-event", G_CALLBACK(keypress), win);
++        g_signal_connect(app.window, "focus-in-event", G_CALLBACK(take_focus), win);
++        box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
++        gtk_container_add(GTK_CONTAINER(app.window), box);
++    }
++    gtk_widget_set_name(window_root(win), "shell");
++    g_signal_connect(window_root(win), "destroy", G_CALLBACK(shutdown_window), win);
+     app.book = gtk_notebook_new();
+     gtk_notebook_set_scrollable(book(), TRUE);
+@@ -748,17 +782,23 @@
+     gtk_widget_show_all(box);
+ #else
+-    gtk_widget_show_all(app.window);
++    gtk_widget_show_all(box);
++    if (win != embedded || GTK_IS_OFFSCREEN_WINDOW(app.window)) gtk_widget_show(app.window);
+ #endif
+     mode(NORMAL);
+ }
+
+-int main(int argc, char **argv) {
++static void cancel_inline_download(WebKitWebContext *context, WebKitDownload *download, gpointer data) {
++    (void)context;
++    (void)data;
++    webkit_download_cancel(download);
++}
++
++int browser_start(int argc, char **argv) {
+ #ifdef __APPLE__
+     browser.executable = g_find_program_in_path(argv[0]);
+ #else
+-    browser.executable = g_file_read_link("/proc/self/exe", NULL);
++    browser.executable = g_find_program_in_path("haxbrowser");
++    if (!browser.executable) browser.executable = g_strdup("haxbrowser");
+ #endif
+-    signal(SIGPIPE, SIG_IGN);
+-    umask(0077);
+     gboolean paused = FALSE, allow_eval = FALSE, restore = FALSE, version = FALSE;
+     g_autofree char *session_name = NULL, *app_id = NULL;
+@@ -800,7 +840,12 @@
+         return 2;
+     }
+-    browser.dir = g_build_filename(g_get_user_data_dir(), "haxbrowser", browser.profile, NULL);
++    // Inline apps reuse the validated installation ID. Give each a separate
++    // persistent store and let the normal profile lock protect it.
++    browser.dir = host_app && !shared_profile
++        ? g_build_filename(g_get_user_data_dir(), "haxterminal", "webapps", str(host_app, "app_id"), NULL)
++        : g_build_filename(g_get_user_data_dir(), "haxbrowser", browser.profile, NULL);
+     g_autofree char *cache =
+-        g_build_filename(g_get_user_cache_dir(), "haxbrowser", browser.profile, NULL);
++        host_app && !shared_profile ? g_build_filename(g_get_user_cache_dir(), "haxterminal", "webapps", str(host_app, "app_id"), NULL)
++                 : g_build_filename(g_get_user_cache_dir(), "haxbrowser", browser.profile, NULL);
+     g_autofree char *lock = g_build_filename(browser.dir, "lock", NULL);
+     g_autofree char *cookies = g_build_filename(browser.dir, "cookies.sqlite", NULL);
+@@ -819,4 +864,5 @@
+             return 1;
+         }
++        if (fd >= 0) close(fd);
+         g_printerr("Profile busy or unavailable. Use haxctl or another --profile.\n");
+         return 1;
+@@ -825,12 +871,9 @@
+     int runtime_fd = open(socket_lock, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+     if (runtime_fd < 0 || flock(runtime_fd, LOCK_EX | LOCK_NB)) {
++        close(fd);
+         g_printerr("Control socket is in use. Choose another --profile.\n");
+         return 1;
+     }
+-    g_set_prgname("haxbrowser");
+-    g_set_application_name("Haxbrowser");
+-    gtk_init(&argc, &argv);
+     gtk_icon_theme_add_resource_path(gtk_icon_theme_get_default(), "/hax/icons");
+-    gtk_window_set_default_icon_name("haxbrowser");
+     browser.config = g_build_filename(g_get_user_config_dir(), "haxbrowser", browser.profile, NULL);
+     g_mkdir_with_parents(browser.config, 0700);
+@@ -858,5 +901,7 @@
+     }
+     settings_context();
+-    download_init();
++    if (GTK_IS_OFFSCREEN_WINDOW(host_window))
++        g_signal_connect(browser.context, "download-started", G_CALLBACK(cancel_inline_download), NULL);
++    else download_init();
+     extensions_init();
+     new_window();
+@@ -864,5 +909,7 @@
+     toggle_agent();
+     control_start(path, paused, allow_eval);
+-    if (app_id) {
++    if (host_app) {
++        launcher_open(host_app, NULL);
++    } else if (app_id) {
+         g_autoptr(JsonObject) result = pwa_manage("pwa_launch", app_id);
+         if (has(result, "error")) {
+@@ -885,9 +932,9 @@
+             open_input(argv[i], TRUE);
+     }
+-    if (!current_tab() && !browser.quitting) blank();
+-    if (!browser.quitting) gtk_main();
+-    g_unlink(path);
+-    close(runtime_fd);
+-    close(fd);
++    if (!current_tab() && !browser.quitting) {
++        if (GTK_IS_OFFSCREEN_WINDOW(host_window)) new_tab(NULL, NULL);
++        else blank();
++    }
++    // The host owns the event loop. Keep both profile locks for its lifetime.
+     return 0;
+ }
+--- commands.c
++++ commands.c
+@@ -467,5 +467,5 @@
+                 notice("Pinned tab · use :tab-close -f");
+             else if (n == 1 && eq(setting("tabs.last_close"), "close"))
+-                gtk_widget_destroy(app.window);
++                gtk_widget_destroy(window_root(win));
+             else
+                 close_tab(t);
+@@ -791,22 +791,14 @@
+         g_autoptr(GList) windows = g_list_copy(browser.windows);
+         for (GList *it = windows; it; it = it->next)
+-            if (it->data != win) gtk_widget_destroy(((Window *)it->data)->window);
++            if (it->data != win) gtk_widget_destroy(window_root(it->data));
+     } else if (eq(cmd, "close")) {
+         if (!browser.windows->next)
+             quit_browser(FALSE);
+         else
+-            gtk_widget_destroy(app.window);
++            gtk_widget_destroy(window_root(win));
+     } else if (eq(cmd, "quit"))
+         quit_browser(strstr(args, "--save") != NULL);
+     else if (eq(cmd, "restart")) {
+-        if (!session("session-save", "", TRUE)) return;
+-        char *argv[] = {browser.executable,
+-                        "--profile",
+-                        browser.profile,
+-                        "--restore",
+-                        browser.paused ? "--paused" : NULL,
+-                        NULL};
+-        execv(argv[0], argv);
+-        notice("Cannot restart");
++        notice("Restart is unavailable in an embedded browser");
+     } else if (eq(cmd, "help"))
+         help_page(*args == ':' ? args + 1 : args);
+--- settings.c
++++ settings.c
+@@ -342,5 +342,5 @@
+                                                          : eq(pos, "bottom") ? GTK_POS_BOTTOM
+                                                                              : GTK_POS_TOP);
+-    gtk_window_set_decorated(GTK_WINDOW(window->window), !enabled("window.hide_decoration"));
++    if (window != embedded) gtk_window_set_decorated(GTK_WINDOW(window->window), !enabled("window.hide_decoration"));
+     GtkBox *box = GTK_BOX(gtk_widget_get_parent(window->bar));
+     gboolean top = eq(setting("statusbar.position"), "top");
+--- control.c
++++ control.c
+@@ -340,5 +340,5 @@
+     if (!g_socket_listener_add_address(G_SOCKET_LISTENER(service), addr, G_SOCKET_TYPE_STREAM,
+                                        G_SOCKET_PROTOCOL_DEFAULT, NULL, NULL, &err))
+-        g_error("Cannot bind control socket: %s", err->message);
++        g_warning("Cannot bind control socket: %s", err->message);
+     g_signal_connect(service, "incoming", G_CALLBACK(incoming), NULL);
+     g_socket_service_start(service);
+--- pwa.c
++++ pwa.c
+@@ -139,4 +139,5 @@
+         choose_keyword(info, used);
+         g_hash_table_add(used, (gpointer)str(info, "keyword"));
++        if (!browser.context) continue; // Read-only inline catalog before WebKit starts.
+         g_autofree char *path = pwa_record_path(str(info, "app_id"), "json");
+         g_autofree char *data = encode(info);
+@@ -189,4 +190,17 @@
+     if (ambiguous) return failure("Ambiguous app name. Choose a keyword from :apps");
+     return match ? json_object_ref(match) : failure("Unknown web app. See :apps for keywords");
++}
++
++// Use Haxbrowser's identity checks and keyword resolution without writing
++// to the source profile. A deep link never replaces the stored start URL.
++JsonObject *inline_lookup(const char *query, const char *target) {
++    if (!query) return pwa_manage("pwa_list", "");
++    g_autoptr(JsonObject) info = resolve(query, FALSE);
++    if (has(info, "error") || !target) return g_steal_pointer(&info);
++    g_autofree char *url = g_uri_resolve_relative(str(info, "start_url"), target, G_URI_FLAGS_ENCODED, NULL);
++    if (!url || strchr(target, '\\') || !in_scope(info, url))
++        return failure("Link is outside the installed app scope");
++    setstr(info, "launch_url", url);
++    return g_steal_pointer(&info);
+ }
+
+--- gtk_pwa.c
++++ gtk_pwa.c
+@@ -70,10 +70,10 @@
+ Tab *launcher_open(JsonObject *info, const char *icon) {
+     if (current_tab()) new_window();
+-    Tab *tab = new_tab(str(info, "start_url"), NULL);
++    Tab *tab = new_tab(str(info, info == host_app && has(info, "launch_url") ? "launch_url" : "start_url"), NULL);
+     tab->pwa = json_object_ref(info);
+-    if (g_file_test(icon, G_FILE_TEST_IS_REGULAR))
++    if (icon && g_file_test(icon, G_FILE_TEST_IS_REGULAR))
+         gtk_window_set_icon_from_file(GTK_WINDOW(app.window), icon, NULL);
+     refresh();
+-    gtk_window_present(GTK_WINDOW(app.window));
++    if (!GTK_IS_OFFSCREEN_WINDOW(app.window)) gtk_window_present(GTK_WINDOW(app.window));
+     return tab;
+ }
+--- gtk_passwords.c
++++ gtk_passwords.c
+@@ -20,5 +20,6 @@
+     browser.dialog = TRUE;
+     GtkWidget *dialog = gtk_message_dialog_new(
+-        GTK_WINDOW(app.window), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
++        GTK_IS_OFFSCREEN_WINDOW(app.window) ? NULL : GTK_WINDOW(app.window),
++        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+         GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "%s password for %s?", action, origin);
+     gtk_window_set_title(GTK_WINDOW(dialog), "Haxbrowser Passwords");
+@@ -28,4 +29,5 @@
+                            GTK_RESPONSE_OK, NULL);
+     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
++    if (GTK_IS_OFFSCREEN_WINDOW(app.window)) gtk_window_present(GTK_WINDOW(dialog));
+     gboolean approved = gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_OK;
+     gtk_widget_destroy(dialog);
+@@ -69,5 +71,5 @@
+
+ void passwords_attach(Tab *tab) {
+-    if (browser.private_mode) return;
++    if (browser.private_mode || (host_app && !app_logins)) return;
+     WebKitUserContentManager *manager = webkit_web_view_get_user_content_manager(tab->view);
+     if (webkit_user_content_manager_register_script_message_handler_with_reply(
+--- protocol.c
++++ protocol.c
+@@ -28,5 +28,6 @@
+         return NULL;
+     // Stdio hosts often filter XDG_RUNTIME_DIR from child environments.
+-    const char *runtime = g_getenv("XDG_RUNTIME_DIR");
++    extern const char *host_runtime;
++    const char *runtime = host_runtime ? host_runtime : g_getenv("XDG_RUNTIME_DIR");
+ #ifdef __APPLE__
+     // Darwin's per-user temporary path can exceed sun_path for long profiles.

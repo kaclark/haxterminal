@@ -1,0 +1,535 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A foreground PTY client. Only WebKit knows about DOM layout, focus and JS.
+// The host terminal receives ordinary Kitty images and sends SGR input.
+#define _DEFAULT_SOURCE
+#include "browser.h"
+#include "api.h"
+#include <fcntl.h>
+#include <glib-unix.h>
+#include <locale.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+#include <sys/stat.h>
+
+extern const BrowserAPI haxbrowser_v1;
+JsonObject *host_app;
+const char *host_runtime;
+gboolean shared_profile, app_logins;
+int browser_start(int argc, char **argv);
+typedef GString *(*FrameEncoder)(const guint8 *, int, int, int, int, int, guint);
+
+static struct {
+    FrameEncoder encode;
+    struct termios saved;
+    int cols, rows, cw, ch, top, limit, result;
+    guint id, escape, failures;
+    gboolean once, busy, paste, active, dirty, agent;
+    gint64 deadline, last;
+    GString *input;
+    GBytes *previous;
+    int hover, pressed;
+    char *status;
+    const char *local_file, *local_url;
+} page;
+
+static void restore(void) {
+    if (!page.active) return;
+    page.active = FALSE;
+    // An installed app may display sensitive account information.
+    if (host_app && !page.once) printf("\033_Ga=d,d=I,i=%u,q=2;\033\\", page.id);
+    printf("\033[?1003l\033[?1016l\033[?2004l\033[0m\033[?25h");
+    if (page.top) printf("\033[%d;1H\033[K", page.top + page.rows);
+    fflush(stdout);
+    tcsetattr(0, TCSAFLUSH, &page.saved);
+}
+
+static gboolean stop(gpointer data) {
+    (void)data;
+    if (gtk_main_level()) gtk_main_quit();
+    return G_SOURCE_REMOVE;
+}
+
+static void resize_page(struct winsize size) {
+    if (page.top) {
+        printf("\033_Ga=d,d=I,i=%u,q=2;\033\\\r\033[K\033[%dA", page.id, page.rows);
+    }
+    page.cols = size.ws_col;
+    page.rows = MIN(page.limit, MAX(1, (int)size.ws_row - 3));
+    page.cw = MAX(1, size.ws_xpixel / size.ws_col);
+    page.ch = MAX(1, size.ws_ypixel / size.ws_row);
+    page.top = 0;
+    page.hover = page.pressed = 0;
+    g_clear_pointer(&page.previous, g_bytes_unref);
+    g_clear_pointer(&page.status, g_free);
+    // Make room in the primary buffer, then ask where it landed. Early in
+    // shell history the cursor need not be anywhere near the bottom.
+    for (int i = 0; i < page.rows; i++) printf("\r\n");
+    printf("\r\033[%dA\033[6n", page.rows);
+    fflush(stdout);
+    page.deadline = g_get_monotonic_time() + 3000000;
+    gtk_widget_set_size_request(host_window, page.cols*page.cw, page.rows*page.ch);
+}
+
+static gboolean load_local(Tab *t) {
+    g_autoptr(GMappedFile) file = g_mapped_file_new(page.local_file, FALSE, NULL);
+    if (!file) return FALSE;
+    g_autoptr(GBytes) bytes = g_mapped_file_get_bytes(file);
+    webkit_web_view_load_bytes(t->view, bytes, "text/html", "UTF-8", page.local_url);
+    return TRUE;
+}
+
+static const char *buttons[] = {" Esc Shell ", " < ", " > ", " Reload "};
+
+static int button_at(int col) {
+    for (guint i = 0; i < G_N_ELEMENTS(buttons); i++) {
+        int len = strlen(buttons[i]);
+        if (col < len) return i + 1;
+        if (col == len) return 0;
+        col -= len + 1;
+    }
+    return 0;
+}
+
+static void toolbar(Tab *t) {
+    g_autoptr(GUri) u = g_uri_parse(uri(t), G_URI_FLAGS_NONE, NULL);
+    const char *host = u ? g_uri_get_host(u) : NULL;
+    // Never copy untrusted page titles, credentials or paths into the PTY.
+    g_autofree char *label = g_strdup(host && *host ? host : "local");
+    g_strcanon(label, G_CSET_A_2_Z G_CSET_a_2_z G_CSET_DIGITS ".-:", '?');
+    g_autoptr(GString) bar = g_string_new(NULL);
+    int remaining = page.cols - 1;
+    for (guint i = 0; i < G_N_ELEMENTS(buttons) && remaining > 0; i++) {
+        gboolean hover = page.hover == (int)i + 1;
+        if (hover) g_string_append(bar, "\033[7m");
+        g_string_append_printf(bar, "%.*s", remaining, buttons[i]);
+        if (hover) g_string_append(bar, "\033[27m");
+        remaining -= strlen(buttons[i]);
+        if (remaining-- > 0) g_string_append_c(bar, '|');
+    }
+    if (remaining > 0) {
+        g_autofree char *badge = pwa_in_scope(t) ?
+            g_strdup_printf("PWA %s%s | ", str(t->pwa, "keyword"), shared_profile ? " (shared)" : "") : NULL;
+        g_autofree char *text = g_strdup_printf(" %s%s%s%s", browser.paused ? "" : "Agent on | ",
+                                              badge ? badge : "", view_loading(t) ? "Loading " : "", label);
+        g_string_append_printf(bar, "%.*s", remaining, text);
+    }
+    if (!g_strcmp0(page.status, bar->str)) return;
+    g_free(page.status);
+    page.status = g_string_free(g_steal_pointer(&bar), FALSE);
+    printf("\033[%d;1H\033[48;2;24;37;45m\033[38;2;115;243;200m\033[K%s\033[0m",
+           page.top + page.rows, page.status);
+    fflush(stdout);
+}
+
+static void captured(GObject *source, GAsyncResult *res, gpointer data) {
+    (void)data;
+    page.busy = FALSE;
+    cairo_surface_t *surface = webkit_web_view_get_snapshot_finish(WEBKIT_WEB_VIEW(source), res, NULL);
+    Tab *t = current_tab();
+    if (!surface) {
+        if (++page.failures >= 10) { page.result = 1; stop(NULL); }
+        return;
+    }
+    page.failures = 0;
+    if (!t || t->view != source || !page.top) goto done;
+    int w = cairo_image_surface_get_width(surface), h = cairo_image_surface_get_height(surface);
+    int stride = cairo_image_surface_get_stride(surface);
+    cairo_surface_flush(surface);
+    const guint8 *pixels = cairo_image_surface_get_data(surface);
+    if (!pixels || !w || !h) goto done;
+    gsize bytes = (gsize)stride*h;
+    if (page.previous && g_bytes_get_size(page.previous) == bytes &&
+        !memcmp(g_bytes_get_data(page.previous, NULL), pixels, bytes)) goto done;
+    GString *out = page.encode(pixels, w, h, stride, page.cols, page.rows, page.id);
+    if (!out) { page.result = 1; stop(NULL); goto done; }
+    printf("\033[%d;1H", page.top);
+    fwrite(out->str, 1, out->len, stdout);
+    printf("\033[%d;1H", page.top + page.rows);
+    fflush(stdout);
+    g_string_free(out, TRUE);
+    g_clear_pointer(&page.previous, g_bytes_unref);
+    page.previous = g_bytes_new(pixels, bytes);
+    if (page.once) stop(NULL);
+done:
+    cairo_surface_destroy(surface);
+}
+
+static gboolean redraw(GtkWidget *view, cairo_t *cr, gpointer data) {
+    (void)view; (void)cr; (void)data;
+    page.dirty = TRUE;
+    return FALSE;
+}
+
+static gboolean tick(gpointer data) {
+    (void)data;
+    Tab *t = current_tab();
+    if (!t || browser.quitting) return stop(NULL);
+    struct winsize size;
+    if (ioctl(0, TIOCGWINSZ, &size) || size.ws_col < 2 || size.ws_row < 4 ||
+        !size.ws_xpixel || !size.ws_ypixel) { page.result = 1; return stop(NULL); }
+    if (size.ws_col > 4096 || size.ws_xpixel > 16384 || size.ws_ypixel > 16384 ||
+        (gsize)size.ws_xpixel*size.ws_ypixel > 4096*4096) {
+        page.result = 1;
+        return stop(NULL);
+    }
+    if (!page.busy && (page.cols != size.ws_col || page.rows != MIN(page.limit, size.ws_row-3) ||
+        page.cw != size.ws_xpixel/size.ws_col || page.ch != size.ws_ypixel/size.ws_row))
+        resize_page(size);
+    gint64 now = g_get_monotonic_time();
+    if (!page.top && now > page.deadline) { page.result = 1; return stop(NULL); }
+    if (!page.top) return G_SOURCE_CONTINUE;
+    if (!page.once) toolbar(t);
+    if (t->load_error) { page.result = 1; return stop(NULL); }
+    if (page.once && (view_loading(t) || !*uri(t))) return G_SOURCE_CONTINUE;
+    if (!page.busy && (page.dirty || now - page.last >= 200000)) {
+        page.busy = TRUE;
+        page.dirty = FALSE;
+        page.last = now;
+        webkit_web_view_get_snapshot(t->view, WEBKIT_SNAPSHOT_REGION_VISIBLE,
+                                     WEBKIT_SNAPSHOT_OPTIONS_NONE, NULL, captured, NULL);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void pointer(Tab *t, int code, int x, int y, gboolean release) {
+    if (!page.top || page.once) return;
+    x--;
+    y -= 1 + (page.top-1)*page.ch;
+    int width = page.cols*page.cw, height = page.rows*page.ch;
+    gboolean outside = x < 0 || x >= width || y < 0 || y >= height;
+    int hover = y >= height && y < height + page.ch ? button_at(x/page.cw) : 0;
+    if (page.hover != hover) {
+        page.hover = hover;
+        toolbar(t);
+    }
+    if (code == 0) {
+        if (!release) page.pressed = hover;
+        else if (page.pressed) {
+            int pressed = page.pressed;
+            page.pressed = 0;
+            if (hover == pressed) {
+                if (hover == 1) stop(NULL);
+                if (hover == 2) view_back(t);
+                if (hover == 3) view_forward(t);
+                if (hover == 4) {
+                    if (page.local_url && eq(uri(t), page.local_url)) {
+                        if (!load_local(t)) { page.result = 1; stop(NULL); }
+                    } else view_reload(t);
+                }
+            }
+            return;
+        }
+    }
+    // Forward motion and drag release outside the viewport to clear :hover
+    // and release any captured pointer. Never begin a click outside it.
+    if (outside && !(code & 32) && !release) return;
+    GtkWidget *w = GTK_WIDGET(t->view);
+    if (!gtk_widget_get_mapped(w)) return;
+    double px = (double)x*gtk_widget_get_allocated_width(w)/width;
+    double py = (double)y*gtk_widget_get_allocated_height(w)/height;
+    guint state = (code & 16 ? GDK_CONTROL_MASK : 0) | (code & 8 ? GDK_MOD1_MASK : 0);
+    guint32 time = g_get_monotonic_time()/1000;
+    GdkEvent *event;
+    if (code & 64) {
+        event = gdk_event_new(GDK_SCROLL);
+        event->scroll.x = px; event->scroll.y = py;
+        event->scroll.direction = code & 1 ? GDK_SCROLL_DOWN : GDK_SCROLL_UP;
+        event->scroll.state = state;
+        event->scroll.time = time;
+    } else if (code & 32) {
+        event = gdk_event_new(GDK_MOTION_NOTIFY);
+        event->motion.x = px; event->motion.y = py;
+        event->motion.state = state | ((code & 3) == 0 ? GDK_BUTTON1_MASK : 0);
+        event->motion.time = time;
+    } else {
+        if ((code & 3) != 0) return;
+        gtk_widget_grab_focus(w);
+        event = gdk_event_new(release ? GDK_BUTTON_RELEASE : GDK_BUTTON_PRESS);
+        event->button.x = px; event->button.y = py;
+        event->button.button = 1;
+        event->button.time = time;
+        event->button.state = state | (release ? GDK_BUTTON1_MASK : 0);
+    }
+    event->any.window = g_object_ref(gtk_widget_get_window(w));
+    GdkSeat *seat = gdk_display_get_default_seat(gtk_widget_get_display(w));
+    gdk_event_set_device(event, gdk_seat_get_pointer(seat));
+    gtk_widget_event(w, event);
+    gdk_event_free(event);
+    page.dirty = TRUE;
+}
+
+static void sequence(Tab *t, const char *s) {
+    int code, x, y;
+    char end;
+    if (sscanf(s, "<%3d;%6d;%6d%c", &code, &x, &y, &end) == 4 && (end == 'm' || end == 'M')) {
+        pointer(t, code, x, y, end == 'm');
+    } else if (!page.top && sscanf(s, "%5d;%5d%c", &y, &x, &end) == 3 && end == 'R' &&
+               x == 1 && y > 0 && y < 65536) {
+        page.top = y;
+        page.dirty = TRUE;
+    } else if (eq(s, "200~")) page.paste = TRUE;
+    else if (eq(s, "201~")) page.paste = FALSE;
+    else if (eq(s, "19~") && page.agent) toggle_agent();
+    else {
+        static const char *keys[][2] = {{"A","Up"},{"B","Down"},{"C","Right"},{"D","Left"},
+            {"H","Home"},{"F","End"},{"3~","Delete"},{"5~","Page_Up"},{"6~","Page_Down"}};
+        for (guint i = 0; i < G_N_ELEMENTS(keys); i++)
+            if (eq(s, keys[i][0])) view_press(t, keys[i][1]);
+    }
+}
+
+static gboolean read_input(int fd, GIOCondition cond, gpointer data) {
+    (void)data;
+    char buf[4096];
+    if (cond & (G_IO_HUP | G_IO_ERR)) return stop(NULL);
+    ssize_t count = read(fd, buf, sizeof buf);
+    if (count <= 0) return stop(NULL);
+    if (page.escape) { g_source_remove(page.escape); page.escape = 0; }
+    GString *input = page.input;
+    if (browser.dialog) return G_SOURCE_CONTINUE;
+    g_string_append_len(input, buf, count);
+    gsize pos = 0;
+    while (pos < input->len) {
+        Tab *t = current_tab();
+        if (!t) return stop(NULL);
+        const char *s = input->str + pos;
+        gsize left = input->len - pos;
+        if (page.paste && *s != 27) {
+            gsize n = 0;
+            while (n < left && s[n] != 27) n++;
+            const char *end;
+            if (!g_utf8_validate(s, n, &end)) {
+                if (n == left && g_utf8_get_char_validated(end, s+n-end) == (gunichar)-2) {
+                    n = end-s;
+                    if (!n) break;
+                }
+            }
+            g_autofree char *text = g_utf8_make_valid(s, n);
+            webkit_web_view_execute_editing_command_with_argument(t->view, "InsertText", text);
+            page.dirty = TRUE;
+            pos += n;
+            continue;
+        }
+        if (*s == 3) return stop(NULL);
+        if (*s == 27) {
+            if (left == 1) { page.escape = g_timeout_add(35, stop, NULL); break; }
+            if (s[1] != '[' && s[1] != 'O') return stop(NULL);
+            gsize i = 2;
+            while (i < left && i < 64 && s[i] >= ' ' && s[i] <= '?') i++;
+            if (i == left && i < 64) break;
+            if (i < 64) {
+                g_autofree char *seq = g_strndup(s + 2, i-1);
+                sequence(t, seq);
+            }
+            pos += i+1;
+        } else {
+            gunichar c = g_utf8_get_char_validated(s, left);
+            if (c == (gunichar)-2 && *s) break;
+            if (c == (gunichar)-1 || !*s) { pos++; continue; }
+            pos += g_utf8_next_char(s) - s;
+            if (c == '\r' || c == '\n') view_press(t, "Return");
+            else if (c == '\t') view_press(t, "Tab");
+            else if (c == 127 || c == 8) view_press(t, "BackSpace");
+            else if (c >= 128) {
+                g_autofree char *text = g_strndup(s, g_utf8_next_char(s)-s);
+                webkit_web_view_execute_editing_command_with_argument(t->view, "InsertText", text);
+            } else if (c >= 32) {
+                const char *name = gdk_keyval_name(gdk_unicode_to_keyval(c));
+                if (name) view_press(t, name);
+            }
+            page.dirty = TRUE;
+        }
+    }
+    g_string_erase(input, 0, pos);
+    return G_SOURCE_CONTINUE;
+}
+
+static gboolean timeout_print(gpointer data) {
+    page.result = 1;
+    return stop(data);
+}
+
+static void discard_temp(GFile *file) {
+    g_autoptr(GFileEnumerator) entries = g_file_enumerate_children(file, "standard::name,standard::type",
+        G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
+    GFileInfo *info;
+    while (entries && (info = g_file_enumerator_next_file(entries, NULL, NULL))) {
+        g_autoptr(GFile) child = g_file_enumerator_get_child(entries, info);
+        if (g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY) discard_temp(child);
+        else g_file_delete(child, NULL, NULL);
+        g_object_unref(info);
+    }
+    g_file_delete(file, NULL, NULL);
+}
+
+// Only the installed app records are read from the source browser profile.
+// Clear the catalog context before browser_start initializes its own profile.
+static JsonObject *catalog(const char *profile, const char *query, const char *target) {
+    if (!*profile || strlen(profile) > 40 ||
+        strspn(profile, G_CSET_A_2_Z G_CSET_a_2_z G_CSET_DIGITS "_-") != strlen(profile))
+        return failure("Invalid Haxbrowser profile name");
+    browser.profile = g_strdup(profile);
+    browser.dir = g_build_filename(g_get_user_data_dir(), "haxbrowser", profile, NULL);
+    JsonObject *info = inline_lookup(query, target);
+    g_clear_pointer(&browser.dir, g_free);
+    g_clear_pointer(&browser.profile, g_free);
+    return info;
+}
+
+static void print_apps(JsonObject *catalog_info) {
+    JsonArray *apps = json_object_get_array_member(catalog_info, "apps");
+    if (!json_array_get_length(apps)) g_print("No installed web apps in this profile.\n");
+    for (guint i = 0; i < json_array_get_length(apps); i++) {
+        JsonObject *info = json_array_get_object_element(apps, i);
+        g_autoptr(GString) name = g_string_new(NULL);
+        for (const char *p = str(info, "name"); *p; p = g_utf8_next_char(p)) {
+            gunichar c = g_utf8_get_char(p);
+            if (g_unichar_isprint(c)) g_string_append_unichar(name, c);
+        }
+        g_print("%-18s %s\n", str(info, "keyword"), name->str);
+    }
+}
+
+int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
+    setlocale(LC_ALL, "");
+    g_set_prgname("haxchafa");
+    g_autofree char *agent = NULL, *profile = NULL, *query = NULL;
+    gboolean listing = FALSE, desktop = FALSE;
+    page.limit = 4096;
+    page.id = g_random_int_range(1, 1 << 24);
+    page.encode = encode_frame;
+    GOptionEntry opts[] = {
+        {"desktop", 0, 0, G_OPTION_ARG_NONE, &desktop, "Open the same app in a Haxbrowser window", NULL},
+        {"shared", 0, 0, G_OPTION_ARG_NONE, &shared_profile, "Use the Haxbrowser profile for site data and saved logins", NULL},
+        {"apps", 0, 0, G_OPTION_ARG_NONE, &listing, "List installed Haxbrowser apps", NULL},
+        {"app", 0, 0, G_OPTION_ARG_STRING, &query, "Launch an installed web app inline", "KEYWORD"},
+        {"profile", 0, 0, G_OPTION_ARG_STRING, &profile, "Source Haxbrowser profile (default " HAX_DEFAULT_PROFILE ")", "NAME"},
+        {"rows", 0, 0, G_OPTION_ARG_INT, &page.limit, "Maximum page height in terminal rows", "N"},
+        {"print", 0, 0, G_OPTION_ARG_NONE, &page.once, "Print a single frame and exit", NULL},
+        {"agent", 0, 0, G_OPTION_ARG_STRING, &agent, "Enable haxctl on this profile", "NAME"},
+        {0}
+    };
+    g_autoptr(GOptionContext) parser = g_option_context_new(argc > 1 && !strcmp(argv[1], "--app") ? "[PATH|URL]" : "URL|FILE|--demo");
+    g_option_context_add_main_entries(parser, opts, NULL);
+    g_autoptr(GError) err = NULL;
+    if (argc == 3 && !strcmp(argv[1], "--app") && !strcmp(argv[2], "--help")) {
+        g_autofree char *help = g_option_context_get_help(parser, TRUE, NULL);
+        g_print("%s", help);
+        return 0;
+    }
+    if (!g_option_context_parse(parser, &argc, &argv, &err) ||
+        (listing && (query || argc != 1 || agent || page.once)) ||
+        (query && argc > 2) || (!listing && !query && (argc != 2 || profile)) ||
+        page.limit < 1 || page.limit > 4096) {
+        g_printerr("Usage: haxchafa --html [--rows N] [--print] [--agent NAME] URL|FILE|--demo\n"
+                   "       haxchafa --apps [--profile NAME]\n"
+                   "       haxchafa --app KEYWORD [--desktop] [--shared] [--profile NAME] [PATH|URL]\n");
+        return 2;
+    }
+    if ((shared_profile || desktop) && (!query || agent || page.once || g_getenv("HAXTERMINAL_AGENT"))) {
+        g_printerr("Shared and desktop modes require --app without agent control or --print.\n");
+        return 2;
+    }
+    page.agent = agent != NULL;
+    g_autofree char *file = NULL, *url = NULL;
+    g_autoptr(JsonObject) info = NULL;
+    if (listing || query) {
+        info = catalog(profile ? profile : HAX_DEFAULT_PROFILE, query, argc == 2 ? argv[1] : NULL);
+        if (has(info, "error")) {
+            g_printerr("haxchafa: %s. Try haxchafa --apps\n", str(info, "error"));
+            return 2;
+        }
+        if (listing) { print_apps(info); return 0; }
+        host_app = info;
+        // Use the catalog profile for saved passwords. Private pages,
+        // one-shot renders and sessions with agent input never attach autofill.
+        app_logins = !agent && !page.once && !g_getenv("HAXTERMINAL_AGENT");
+    } else {
+        file = g_canonicalize_filename(argv[1], NULL);
+        url = web_url(argv[1]) ? g_strdup(argv[1]) :
+            g_file_test(file, G_FILE_TEST_IS_REGULAR) ? g_filename_to_uri(file, NULL, NULL) : NULL;
+        if (!url) { g_printerr("Expected an existing HTML file or HTTP(S) URL\n"); return 2; }
+    }
+    struct winsize size;
+    if (!desktop && (!isatty(1) || tcgetattr(0, &page.saved) || ioctl(0, TIOCGWINSZ, &size) ||
+        size.ws_row < 4 || size.ws_col < 2 || !size.ws_xpixel || !size.ws_ypixel)) {
+        g_printerr("haxchafa --html needs an interactive Kitty-capable terminal with pixel size\n");
+        return 2;
+    }
+    g_autofree char *root = g_dir_make_tmp("hax-page-XXXXXX", NULL);
+    if (!root) return 1;
+    g_autoptr(GFile) temp = g_file_new_for_path(root);
+    if (!app_logins) g_setenv("XDG_CONFIG_HOME", root, TRUE);
+    if (!host_app) g_setenv("XDG_DATA_HOME", root, TRUE);
+    // Isolate the control socket without hiding Wayland and session D-Bus.
+    if (!agent && !shared_profile) host_runtime = root;
+    umask(0077);
+    signal(SIGPIPE, SIG_IGN);
+    // WebKit helpers inherit stderr. Diagnostics must not interleave with
+    // Kitty packets on a shared PTY. Keep redirected diagnostics intact.
+    int logfd = dup(2);
+    if (logfd >= 0) fcntl(logfd, F_SETFD, FD_CLOEXEC);
+    if (isatty(2) && !freopen("/dev/null", "w", stderr)) {
+        discard_temp(temp);
+        return 1;
+    }
+    gtk_init(NULL, NULL);
+    if (!desktop) {
+        host_window = gtk_offscreen_window_new();
+        host_page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_container_add(GTK_CONTAINER(host_window), host_page);
+    }
+    char *name = app_logins ? (profile ? profile : HAX_DEFAULT_PROFILE) : agent ? agent : "inline";
+    char *args[] = {"haxchafa", "--profile", name, NULL, NULL, NULL};
+    int n = 3;
+    if (!host_app) args[n++] = "--private";
+    if (!agent) args[n++] = "--paused";
+    page.result = browser_start(n, args);
+    if (!page.result && desktop) {
+        g_unix_signal_add(SIGTERM, stop, NULL);
+        g_unix_signal_add(SIGHUP, stop, NULL);
+        gtk_main();
+        if (win) quit_browser(FALSE);
+        haxbrowser_v1.shutdown();
+    } else if (!page.result) {
+        gtk_notebook_set_show_tabs(book(), FALSE);
+        gtk_widget_hide(app.bar);
+        g_signal_connect(current_tab()->view, "draw", G_CALLBACK(redraw), NULL);
+        if (url && web_url(url)) load_url(current_tab(), url);
+        else if (url) {
+            page.local_file = file;
+            page.local_url = url;
+            if (!load_local(current_tab())) { page.result = 1; goto done; }
+        }
+        page.input = g_string_new(NULL);
+        struct termios raw = page.saved;
+        cfmakeraw(&raw);
+        g_unix_signal_add(SIGINT, stop, NULL);
+        g_unix_signal_add(SIGHUP, stop, NULL);
+        g_unix_signal_add(SIGTERM, stop, NULL);
+        g_unix_fd_add(0, G_IO_IN|G_IO_HUP|G_IO_ERR, read_input, NULL);
+        g_timeout_add(60, tick, NULL);
+        if (page.once) g_timeout_add_seconds(30, timeout_print, NULL);
+        atexit(restore);
+        if (tcsetattr(0, TCSAFLUSH, &raw) == 0) {
+            page.active = TRUE;
+            printf("\033[?25l\033[?2004h\033[?1016h\033[?1003h");
+            gtk_main();
+            restore();
+        } else page.result = 1;
+done:
+        gtk_widget_destroy(host_window);
+        haxbrowser_v1.shutdown();
+    }
+    if (page.result && shared_profile)
+        dprintf(logfd, "Cannot open shared profile %s. Close other windows using this profile and check the connection.\n", name);
+    else if (page.result) dprintf(logfd, host_app ?
+        "haxchafa: cannot launch app. Check the connection or close its other terminal session.\n" :
+        "haxchafa: cannot open or render the page\n");
+    close(logfd);
+    discard_temp(temp);
+    return page.result;
+}

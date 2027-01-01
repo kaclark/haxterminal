@@ -371,6 +371,7 @@ void vterm_keyboard_key(VTerm *vt, VTermKey key, VTermModifier mod);
 void vterm_keyboard_start_paste(VTerm *vt);
 void vterm_keyboard_end_paste(VTerm *vt);
 
+bool vterm_mouse_pixels(const VTerm *vt);
 void vterm_mouse_move(VTerm *vt, int row, int col, VTermModifier mod);
 void vterm_mouse_button(VTerm *vt, int button, bool pressed, VTermModifier mod);
 

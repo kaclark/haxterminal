@@ -1,0 +1,34 @@
+--- tools/chafa/chafa.c
++++ tools/chafa/chafa.c
+@@ -1041,10 +1041,19 @@
+     global_path_queue = chicle_path_queue_new ();
+ }
+
++#include "hax-html.h"
++
+ int
+ main (int argc, char *argv [])
+ {
+     int ret = 0;
+
++    if (argc > 1 && !strcmp (argv [1], "--html"))
++        return hax_html (argc - 1, argv + 1);
++    if (argc > 1 && (!strcmp (argv [1], "--app") || !strcmp (argv [1], "--apps")))
++        return hax_html (argc, argv);
++    if (argc == 2 && !strcmp (argv [1], "--help"))
++        g_print ("Haxterminal: haxchafa --html [--rows N] [--print] [--agent NAME] URL|FILE|--demo\n"
++                 "             haxchafa --apps | --app KEYWORD [--desktop] [--shared] [--profile NAME] [PATH|URL]\n\n");
+     proc_init ();
+
+     if (!chicle_parse_options (&argc, &argv))
+--- chafa/internal/chafa-kitty-canvas.c
++++ chafa/internal/chafa-kitty-canvas.c
+@@ -226,6 +226,8 @@
+     chafa_base64_deinit (&base64);
+ }
+
++#include "hax-frame.h"
++
+ static void
+ end_passthrough (ChafaPassthroughEncoder *ptenc)
+ {

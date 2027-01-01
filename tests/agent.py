@@ -3,6 +3,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import select
 import socket
 import struct
 import subprocess
@@ -77,7 +78,11 @@ def check_session(tmp):
         with connect(address) as invalid:
             invalid.sendall(b'{"op":"close","pane":"1"}\n')
             assert not json.loads(invalid.makefile().readline())["ok"]
-        job = command("exec", "/bin/sh", "-c", "printf '\\033[32mDone\\033[0m'; exit 7")["pane"]
+        # Exercise PATH lookup and the PTY's replacement environment together.
+        job = command("exec", "sh", "-c",
+                      'test "$TERM_PROGRAM:$TERM" = haxterminal:xterm-256color || exit 1; '
+                      'test "$KITTY_PID" = "$PPID" || exit 2; '
+                      "printf '\\033[32mDone\\033[0m'; exit 7")["pane"]
         assert command("wait-exit", pane=job)["exit_code"] == 7
         assert command("read", pane=job)["text"].startswith("Done")
         command("key", "enter", pane=job, error=True)
@@ -140,6 +145,23 @@ def check_mcp(tmp):
     assert base64.b64decode(image["data"]).startswith(b"\x89PNG")
     assert replies[6]["isError"]
     assert not list((tmp / "haxterminal").glob("*.sock"))
+
+    # Losing the bridge without a graceful stdin EOF must end its session too.
+    with subprocess.Popen([binary, "mcp", "--spawn"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as bridge:
+        try:
+            bridge.stdin.write(json.dumps(requests[0])+"\n")
+            bridge.stdin.flush()
+            assert select.select([bridge.stdout], [], [], 8)[0]
+            assert "result" in json.loads(bridge.stdout.readline())
+            address, = (tmp / "haxterminal").glob("*.sock")
+        finally:
+            bridge.kill()
+    for _ in range(300):
+        if not address.exists():
+            break
+        time.sleep(.01)
+    assert not address.exists()
 
 
 with tempfile.TemporaryDirectory(dir="/tmp") as root:

@@ -36,14 +36,20 @@ static unsigned mods(guint state) {
     return ((state & GDK_SHIFT_MASK) ? SHIFT : 0) |
            ((state & GDK_CONTROL_MASK) ? CTRL : 0) |
            ((state & GDK_MOD1_MASK) ? ALT : 0) |
+#ifdef GDK_WINDOWING_QUARTZ
+           ((state & (GDK_META_MASK | GDK_MOD2_MASK)) ? SUPER : 0) |
+           ((state & GDK_LOCK_MASK) ? CAPS_LOCK : 0);
+#else
            ((state & (GDK_SUPER_MASK | GDK_MOD4_MASK)) ? SUPER : 0) |
            ((state & GDK_LOCK_MASK) ? CAPS_LOCK : 0) |
            ((state & GDK_MOD2_MASK) ? NUM_LOCK : 0);
+#endif
 }
 
-static bool shortcut(Pane *p, guint key, unsigned mod) {
-    if (mod == SHIFT && key == GDK_KEY_Insert) { paste(p, GDK_SELECTION_PRIMARY); return true; }
-    if (mod != (CTRL | SHIFT)) return false;
+bool pane_action(Pane *p, guint key) {
+    if (key == GDK_KEY_b) { show_browser(); return true; }
+    if (!p && app.browser_page && browser_api->action(key)) return true;
+    if (!p && key != GDK_KEY_t && key != GDK_KEY_Left && key != GDK_KEY_Right) return false;
     GtkNotebook *tabs = GTK_NOTEBOOK(app.tabs);
     int n = gtk_notebook_get_n_pages(tabs);
     int i = gtk_notebook_get_current_page(tabs);
@@ -90,6 +96,9 @@ static guint keycode(guint val) {
     K(Shift_L,LEFT_SHIFT); K(Shift_R,RIGHT_SHIFT); K(Control_L,LEFT_CONTROL);
     K(Control_R,RIGHT_CONTROL); K(Alt_L,LEFT_ALT); K(Alt_R,RIGHT_ALT);
     K(Super_L,LEFT_SUPER); K(Super_R,RIGHT_SUPER); K(Menu,MENU);
+#ifdef GDK_WINDOWING_QUARTZ
+    K(Meta_L,LEFT_SUPER); K(Meta_R,RIGHT_SUPER);
+#endif
     K(Num_Lock,NUM_LOCK); K(Caps_Lock,CAPS_LOCK); K(Scroll_Lock,SCROLL_LOCK);
     K(ISO_Level3_Shift,ISO_LEVEL3_SHIFT); K(ISO_Level5_Shift,ISO_LEVEL5_SHIFT);
     K(Pause,PAUSE); K(Print,PRINT_SCREEN);
@@ -109,6 +118,14 @@ static void commit(GtkIMContext *im, const char *text, Pane *p) {
 gboolean key_event(GtkWidget *widget, GdkEventKey *ev, gpointer data) {
     (void)data;
     Pane *p = app.active;
+#ifdef GDK_WINDOWING_QUARTZ
+    if (ev->type == GDK_KEY_PRESS && (mods(ev->state) & SUPER) && macos_key(ev)) return TRUE;
+#endif
+    if (!p && app.browser_page) {
+        if (ev->type == GDK_KEY_PRESS && (mods(ev->state) & 63) == (CTRL | SHIFT) &&
+            pane_action(NULL, gdk_keyval_to_lower(ev->keyval))) return TRUE;
+        return browser_api->key(ev);
+    }
     if (!p) return FALSE;
     GdkKeymap *map = gdk_keymap_get_for_display(gtk_widget_get_display(widget));
     guint base = ev->keyval, alternate = 0;
@@ -117,7 +134,14 @@ gboolean key_event(GtkWidget *widget, GdkEventKey *ev, gpointer data) {
     if (!base) base = ev->keyval;
     unsigned mod = mods(ev->state);
     bool up = ev->type == GDK_KEY_RELEASE;
-    if (!up && shortcut(p, base, mod & 63)) return TRUE;
+    if (!up) {
+        unsigned shortcut = mod & 63;
+        if (shortcut == SHIFT && base == GDK_KEY_Insert) {
+            paste(p, GDK_SELECTION_PRIMARY);
+            return TRUE;
+        }
+        if (shortcut == (CTRL | SHIFT) && pane_action(p, base)) return TRUE;
+    }
     gpointer code = GUINT_TO_POINTER(ev->hardware_keycode);
     bool held = g_hash_table_contains(p->pressed, code);
     if (up && !held) return TRUE;
@@ -153,13 +177,23 @@ static VTermPos cell(Pane *p, double x, double y) {
                       CLAMP((int)(x-pad)/t->cw, 0, t->cols-1)};
 }
 
+static void report_pointer(Pane *p, double x, double y, VTermModifier mod) {
+    Term *t = &p->term;
+    VTermPos pos = cell(p, x, y);
+    if (vterm_mouse_pixels(t->vt)) {
+        pos.col = CLAMP((int)x - app.cfg.padding, 0, t->cols*t->cw - 1);
+        pos.row = CLAMP((int)y - app.cfg.padding, 0, t->rows*t->ch - 1);
+    }
+    vterm_mouse_move(t->vt, pos.row, pos.col, mod);
+}
+
 static gboolean button(GtkWidget *widget, GdkEventButton *e, Pane *p) {
     focus_pane(p);
     VTermPos pos = cell(p, e->x, e->y);
     bool down = e->type != GDK_BUTTON_RELEASE;
     if (p->term.mouse && !(e->state & GDK_SHIFT_MASK) && !p->dragging) {
         VTermModifier mod = mods(e->state) & 7;
-        vterm_mouse_move(p->term.vt, pos.row, pos.col, mod);
+        report_pointer(p, e->x, e->y, mod);
         vterm_mouse_button(p->term.vt, e->button, down, mod);
     } else if (e->button == 2 && down) paste(p, GDK_SELECTION_PRIMARY);
     else if (e->button == 1) {
@@ -195,7 +229,7 @@ static gboolean motion(GtkWidget *widget, GdkEventMotion *e, Pane *p) {
         p->selected = true;
         gtk_widget_queue_draw(widget);
     } else if (p->term.mouse && !(e->state & GDK_SHIFT_MASK))
-        vterm_mouse_move(p->term.vt, pos.row, pos.col, mods(e->state) & 7);
+        report_pointer(p, e->x, e->y, mods(e->state) & 7);
     return TRUE;
 }
 
@@ -207,9 +241,8 @@ static gboolean wheel(GtkWidget *widget, GdkEventScroll *e, Pane *p) {
     int steps = (int)p->wheel;
     p->wheel -= steps;
     if (p->term.mouse && !(e->state & GDK_SHIFT_MASK)) {
-        VTermPos pos = cell(p, e->x, e->y);
         VTermModifier mod = mods(e->state) & 7;
-        vterm_mouse_move(p->term.vt, pos.row, pos.col, mod);
+        report_pointer(p, e->x, e->y, mod);
         for (int i = 0; i < abs(steps); i++) vterm_mouse_button(p->term.vt, steps>0 ? 4 : 5, true, mod);
     } else if (p->term.alt) {
         KeyInput k = {.key=steps>0 ? GLFW_FKEY_UP : GLFW_FKEY_DOWN};

@@ -19,7 +19,7 @@ struct Renderer {
     PangoFontDescription *fonts[4];
     cairo_surface_t *atlas;
     GHashTable *glyphs;
-    int x, y;
+    int x, y, scale;
     cairo_t *cr;
     GArray *vertices;
     GLuint vao, vbo, program, texture;
@@ -159,8 +159,9 @@ static Glyph *raster(Pane *p, VTermScreenCell *c) {
     Glyph *glyph = g_hash_table_lookup(r->glyphs, key);
     if (glyph) return glyph;
     int w = t->cw*c->width, h = t->ch;
-    if (r->x + w > ATLAS) { r->x = 0; r->y += h+1; }
-    if (r->y + h > ATLAS) { flush(r); reset_atlas(r); }
+    int size = ATLAS / r->scale;
+    if (r->x + w > size) { r->x = 0; r->y += h+1; }
+    if (r->y + h > size) { flush(r); reset_atlas(r); }
     glyph = g_new(Glyph, 1);
     *glyph = (Glyph){r->x,r->y};
     r->x += w+1;
@@ -248,9 +249,17 @@ static void draw_images(Pane *p) {
     }
 }
 
-static void draw(Pane *p) {
+static void draw(Pane *p, int scale) {
     Renderer *r = p->render;
     Term *t = &p->term;
+    // Keep PTY geometry in logical pixels and cache glyphs at display resolution.
+    // The atlas must always fit a double-width cell, even at maximum zoom.
+    scale = MIN(scale, 2);
+    if (r->scale != scale) {
+        r->scale = scale;
+        cairo_surface_set_device_scale(r->atlas, scale, scale);
+        reset_atlas(r);
+    }
     int pad = app.cfg.padding;
     VTermPos cursor;
     vterm_state_get_cursorpos(t->state, &cursor);
@@ -315,20 +324,19 @@ static gboolean gpu_draw(GtkGLArea *area, GdkGLContext *ctx, Pane *p) {
     glBindBuffer(GL_ARRAY_BUFFER,r->vbo);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,r->texture);
-    draw(p);
+    draw(p, 1);
     glBindVertexArray(0);
     glUseProgram(0);
     return TRUE;
 }
 
 static gboolean software_draw(GtkWidget *widget, cairo_t *cr, Pane *p) {
-    (void)widget;
     p->render->cr = cr;
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     source(cr, app.cfg.bg, app.cfg.opacity);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    draw(p);
+    draw(p, widget ? gtk_widget_get_scale_factor(widget) : 1);
     p->render->cr = NULL;
     return TRUE;
 }
@@ -344,6 +352,7 @@ cairo_surface_t *render_snapshot(Pane *p) {
     if (cairo_surface_status(image)) { cairo_surface_destroy(image); return NULL; }
     Renderer *live = p->render;
     Renderer temp = *live;
+    temp.scale = 1;
     temp.atlas = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ATLAS, ATLAS);
     temp.glyphs = g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
     reset_atlas(&temp);

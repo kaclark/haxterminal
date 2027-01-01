@@ -858,6 +858,11 @@ static void set_dec_mode(VTermState *state, int num, int val)
     state->mouse_protocol = val ? MOUSE_SGR : MOUSE_X10;
     break;
 
+  case 1016:
+    state->mouse_protocol = val ? MOUSE_SGR_PIXELS : MOUSE_X10;
+    state->mouse_col = state->mouse_row = -1;
+    break;
+
   case 1015:
     state->mouse_protocol = val ? MOUSE_RXVT : MOUSE_X10;
     break;
@@ -872,6 +877,10 @@ static void set_dec_mode(VTermState *state, int num, int val)
 
   case 1049:
     settermprop_bool(state, VTERM_PROP_ALTSCREEN, val);
+    // DECTCEM is independent of the screen buffer. Honor a cursor shown
+    // before leaving the alternate screen (e.g. mpv's Kitty output).
+    if(!val)
+      state->saved.mode.cursor_visible = state->mode.cursor_visible;
     savecursor(state, val);
     break;
 
@@ -940,6 +949,10 @@ static void request_dec_mode(VTermState *state, int num)
 
     case 1006:
       reply = state->mouse_protocol == MOUSE_SGR;
+      break;
+
+    case 1016:
+      reply = state->mouse_protocol == MOUSE_SGR_PIXELS;
       break;
 
     case 1015:
@@ -2137,7 +2150,8 @@ void vterm_state_reset(VTermState *state, int hard)
   state->mode.bracketpaste    = 0;
   state->mode.report_focus    = 0;
 
-  state->mouse_flags = 0;
+  state->mouse_flags = state->mouse_buttons = 0;
+  state->mouse_protocol = MOUSE_X10;
   settermprop_int(state, VTERM_PROP_MOUSE, VTERM_PROP_MOUSE_NONE);
 
   state->vt->mode.ctrl8bit   = 0;

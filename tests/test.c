@@ -44,6 +44,8 @@ static void screen(void) {
     g_assert_cmpint(term_cell(&t,0,0).chars[0], ==, 'A');
     feed("\033[6n\033[16t");
     expect("\033[1;5R\033[6;16;8t");
+    feed("\033[?25l\033[?1049h\033[?25h\033[?1049l");
+    g_assert_true(t.cursor);
     finish();
 }
 
@@ -104,6 +106,21 @@ static void keyboard(void) {
     finish();
 }
 
+static void pixels(void) {
+    start();
+    feed("\033[?1003h\033[?1016h\033[?1016$p");
+    g_assert_true(vterm_mouse_pixels(t.vt));
+    expect("\033[?1016;1$y");
+    vterm_mouse_move(t.vt, 22, 35, 0);
+    vterm_mouse_button(t.vt, 1, true, 0);
+    vterm_mouse_button(t.vt, 1, false, 0);
+    expect("\033[<35;36;23M\033[<0;36;23M\033[<0;36;23m");
+    feed("\033[?1016l\033[?1003l");
+    g_assert_false(vterm_mouse_pixels(t.vt));
+    g_assert_cmpint(t.mouse, ==, 0);
+    finish();
+}
+
 static void reset(void) {
     start();
     feed("\033[>31u\033[?1049h\033[?1000h\033[?1006h");
@@ -134,6 +151,17 @@ static void images(void) {
     g_assert_cmpuint(g->images->len, ==, 0);
     feed("\033_Ga=T,s=9999999,v=2,i=7;AAAA\033\\");
     expect("\033_Gi=7;EINVAL:invalid image\033\\");
+    // A video stream must retain only the latest opaque frame. Named images,
+    // other placements and frames under transparent overlays must survive.
+    feed("\033[H\033_Ga=T,C=1,f=24,s=1,v=1,i=9,q=2;/wAA\033\\");
+    feed("\033[2;1H\033_Ga=T,C=1,f=24,s=1,v=1;/wAA\033\\\033[H");
+    for (int i=0; i<300; i++)
+        feed("\033_Ga=T,f=24,s=1,v=1,C=1,q=2,m=1;AP8A\033\\\033_Gm=0;\033\\");
+    g_assert_cmpuint(g->images->len, ==, 3);
+    g_assert_cmpuint(g->bytes, ==, 12);
+    g_assert_cmpuint(((Image *)g->images->pdata[0])->id, ==, 9);
+    feed("\033_Ga=T,C=1,f=32,s=1,v=1;AAAAAA==\033\\");
+    g_assert_cmpuint(g->images->len, ==, 4);
     finish();
 }
 
@@ -167,6 +195,7 @@ int main(int argc, char **argv) {
     g_test_add_func("/term/wrapping", wrapping);
     g_test_add_func("/term/keyboard", keyboard);
     g_test_add_func("/term/graphics", images);
+    g_test_add_func("/term/pixels", pixels);
     g_test_add_func("/term/reset", reset);
     g_test_add_func("/term/parser", parser);
     g_test_add_func("/config", config);

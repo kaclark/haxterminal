@@ -7,26 +7,153 @@ LDLIBS += $(shell pkg-config --libs $(PKGS)) -lm -lutil
 PREFIX ?= /usr/local
 VT := $(patsubst %.c,build/%.o,$(wildcard vendor/libvterm/src/*.c))
 CORE := $(VT) build/src/term.o build/src/graphics.o build/src/config.o build/src/key_encoding.o
-APP := $(CORE) build/src/main.o build/src/render.o build/src/input.o build/src/pty.o build/src/agent.o build/src/client.o build/src/protocol.o
+APP := $(CORE) build/src/browser_host.o build/src/main.o build/src/render.o build/src/input.o build/src/pty.o build/src/agent.o build/src/client.o build/src/protocol.o
+OS := $(shell uname -s)
+ifeq ($(OS),Darwin)
+APP += build/src/macos.o
+endif
 
 .PHONY: all test test-agent test-gui clean install
 all: haxterminal
+HAXBROWSER ?= ../haxbrowser
+ifeq ($(OS),Darwin)
+BUNDLE := build/Haxterminal.app
+APPLICATIONS_DIR ?= /Applications
+ifneq ($(wildcard $(HAXBROWSER)/src/browser.c),)
+ifneq ($(wildcard $(HOME)/.local/opt/webkitgtk-quartz-*/lib/pkgconfig/webkit2gtk-4.1.pc)$(QUARTZ_PREFIX),)
+BROWSER_MODULE := build/browser/Haxbrowser.dylib
+endif
+endif
+else
+LDLIBS += -ldl
+WITH_BROWSER ?= 0
+ifeq ($(WITH_BROWSER),1)
+ifeq ($(wildcard $(HAXBROWSER)/src/browser.c),)
+$(error Set HAXBROWSER to the Haxbrowser GTK source checkout)
+endif
+BROWSER_MODULE := build/browser/Haxbrowser.so
+endif
+endif
+
+ifneq ($(BROWSER_MODULE),)
+include vendor/chafa/build.mk
+$(BROWSER_MODULE): $(wildcard $(HAXBROWSER)/src/* $(HAXBROWSER)/assets/* browser/*) $(HAXBROWSER)/Makefile
+	$(MAKE) -C "$(HAXBROWSER)" -f Makefile -f "$(CURDIR)/browser/build.mk" \
+		HOST="$(CURDIR)/browser" OBJ="$(CURDIR)/build/browser" hosted
+endif
+
+ifeq ($(OS),Darwin)
+.PHONY: app install-app
+all: app
+app: $(BUNDLE)/Contents/MacOS/haxterminal
+install-app: app
+	ditto $(BUNDLE) "$(DESTDIR)$(APPLICATIONS_DIR)/Haxterminal.app"
+	codesign --verify --strict "$(DESTDIR)$(APPLICATIONS_DIR)/Haxterminal.app"
+build/Haxterminal.icns: assets/haxterminal.svg
+	mkdir -p build/Haxterminal.iconset
+	set -e; for n in 16 32 128 256 512; do \
+		base=build/Haxterminal.iconset/icon_$${n}x$$n; \
+		rsvg-convert -w $$n -o "$$base.png" $<; \
+		rsvg-convert -w $$((2*n)) -o "$$base@2x.png" $<; \
+	done
+	iconutil -c icns build/Haxterminal.iconset -o $@
+$(BUNDLE)/Contents/MacOS/haxterminal: haxterminal macos/Info.plist build/Haxterminal.icns $(BROWSER_MODULE) $(HAXCHAFA) assets/signal.html Makefile
+	mkdir -p $(@D) $(BUNDLE)/Contents/Resources
+	install -m644 macos/Info.plist $(BUNDLE)/Contents/
+	install -m644 build/Haxterminal.icns $(BUNDLE)/Contents/Resources/
+ifneq ($(BROWSER_MODULE),)
+	mkdir -p $(BUNDLE)/Contents/Frameworks
+	install -m755 $(BROWSER_MODULE) $(BUNDLE)/Contents/Frameworks/
+	install -m755 $(HAXCHAFA) $(@D)/haxchafa
+	install -m644 assets/signal.html $(BUNDLE)/Contents/Resources/
+	codesign --force --sign - $(@D)/haxchafa
+	codesign --force --sign - $(BUNDLE)/Contents/Frameworks/Haxbrowser.dylib
+else
+	rm -f $(BUNDLE)/Contents/Frameworks/Haxbrowser.dylib $(@D)/haxchafa
+endif
+	install -m755 haxterminal $@
+	codesign --force --sign - $(BUNDLE)
+build/%.o: %.m
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fobjc-arc -c $< -o $@
+build/tests/gui-main.o: src/main.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Dmain=terminal_main -c $< -o $@
+build/test-gui: $(filter-out build/src/main.o,$(APP)) build/tests/gui-main.o build/tests/gui.o
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+test-gui: app build/test-gui
+	codesign --verify --strict $(BUNDLE)
+	G_DEBUG=fatal-criticals ./build/test-gui
+build/MediaTest.app/Contents/MacOS/haxterminal: $(filter-out build/src/main.o,$(APP)) build/tests/gui-main.o build/tests/media.o $(BUNDLE)/Contents/MacOS/haxterminal
+	mkdir -p $(@D)
+	ditto $(BUNDLE) build/MediaTest.app
+	$(CC) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
+	codesign --force --sign - build/MediaTest.app
+.PHONY: test-chafa test-browser
+test-chafa: build/MediaTest.app/Contents/MacOS/haxterminal
+	$< chafa
+test-browser: build/MediaTest.app/Contents/MacOS/haxterminal
+	@test -n "$(BROWSER_MODULE)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
+	@dir=$$(mktemp -d /tmp/hax-browser.XXXXXX); trap 'rm -rf "$$dir"' EXIT; \
+		XDG_CONFIG_HOME="$$dir" XDG_DATA_HOME="$$dir" XDG_CACHE_HOME="$$dir" XDG_RUNTIME_DIR="$$dir" $< browser
+	python3 tests/browser.py $(BUNDLE)/Contents/MacOS/haxterminal
+-include build/tests/media.d
+-include build/tests/gui-main.d build/tests/gui.d
+else
+ifeq ($(WITH_BROWSER),1)
+WEB_FILES := build/lib/haxterminal/Haxbrowser.so build/bin/haxchafa build/share/haxterminal/signal.html
+all: $(WEB_FILES)
+build/lib/haxterminal/Haxbrowser.so: $(BROWSER_MODULE)
+	install -D -m755 $< $@
+build/bin/haxchafa: $(HAXCHAFA)
+	install -D -m755 $< $@
+build/share/haxterminal/signal.html: assets/signal.html
+	install -D -m644 $< $@
+.PHONY: test-browser test-chafa test-inline test-pwa test-sharing
+test-browser test-inline test-pwa test-sharing: all
+	PATH="$(CURDIR)/build/bin:$(abspath $(HAXBROWSER)):$$PATH" python3 tests/$(@:test-%=%).py ./haxterminal
+test-chafa: all
+	PATH="$(CURDIR)/build/bin:$$PATH" python3 tests/media.py ./haxterminal
+endif
+test-gui: haxterminal
+	./tests/gui.sh
+endif
 haxterminal: $(APP)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 build/test: $(CORE) build/tests/test.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 test-agent: haxterminal
 	python3 tests/agent.py
-test-gui: haxterminal
-	./tests/gui.sh
 test: build/test
 	./build/test
 $(VT): CFLAGS += -Wno-unused-parameter -Wno-implicit-fallthrough -Wno-sign-compare -Wno-missing-field-initializers
 build/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-install: haxterminal
-	install -Dm755 haxterminal $(DESTDIR)$(PREFIX)/bin/haxterminal
+install: haxterminal $(WEB_FILES)
+	install -d "$(DESTDIR)$(PREFIX)/bin"
+	install -m755 haxterminal "$(DESTDIR)$(PREFIX)/bin/haxterminal"
+ifneq ($(WEB_FILES),)
+	install -D -m755 build/bin/haxchafa "$(DESTDIR)$(PREFIX)/bin/haxchafa"
+	install -D -m755 build/lib/haxterminal/Haxbrowser.so "$(DESTDIR)$(PREFIX)/lib/haxterminal/Haxbrowser.so"
+	install -D -m644 assets/signal.html "$(DESTDIR)$(PREFIX)/share/haxterminal/signal.html"
+endif
 clean:
 	rm -rf build haxterminal
 -include $(APP:.o=.d) build/tests/test.d
+
+ifeq ($(OS),Darwin)
+.PHONY: test-inline test-pwa test-sharing
+test-inline: build/MediaTest.app/Contents/MacOS/haxterminal
+	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
+	$< inline
+	python3 tests/inline.py $(BUNDLE)/Contents/MacOS/haxterminal
+test-pwa: app
+	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
+	python3 tests/pwa.py $(BUNDLE)/Contents/MacOS/haxterminal
+test-sharing: app
+	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
+	python3 tests/sharing.py $(BUNDLE)/Contents/MacOS/haxterminal
+	$(MAKE) -C "$(HAXBROWSER)" OBJ="$(CURDIR)/build/browser" "$(CURDIR)/build/browser/test-keychain"
+	./build/browser/test-keychain
+endif

@@ -4,7 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <signal.h>
-#include <sys/prctl.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -21,7 +23,7 @@ static JsonObject *exchange(JsonObject *request) {
     line[length++] = '\n';
     struct sockaddr_un addr;
     if (!endpoint(session,&addr)) return reply("Invalid session endpoint");
-    int fd = socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
+    int fd = control_socket(false);
     if (fd<0) return reply(g_strerror(errno));
     struct timeval timeout = {.tv_sec=5};
     setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
@@ -268,19 +270,24 @@ static void rpc(const char *line) {
 
 // Give an MCP client a fresh terminal with its own lifetime. Never attach to a
 // pre-existing named session in this mode, even when startup fails.
-static pid_t spawn_session(void) {
+static pid_t spawn_session(int *keepalive) {
     struct sockaddr_un addr;
     if (!endpoint(session,&addr)) return -1;
-    pid_t parent = getpid();
-    pid_t child = fork();
-    if (!child) {
-        if (prctl(PR_SET_PDEATHSIG,SIGTERM) || getppid()!=parent) _exit(1);
-        if (!freopen("/dev/null","r",stdin) || dup2(STDERR_FILENO,STDOUT_FILENO)<0) _exit(1);
-        execl("/proc/self/exe","haxterminal","--headless","--session",session,
-              "-c","NONE","/bin/sh",(char *)NULL);
-        _exit(127);
-    }
-    if (child<0) return -1;
+#ifdef __APPLE__
+    uint32_t size = 0;
+    _NSGetExecutablePath(NULL, &size);
+    g_autofree char *exe = g_malloc(size);
+    if (_NSGetExecutablePath(exe, &size)) return -1;
+#else
+    char *exe = "/proc/self/exe";
+#endif
+    // Only this process owns the write end. Even an abrupt bridge exit
+    // wakes the child's stdin watch, without platform-specific signals.
+    char *args[] = {exe, "--mcp-child", (char *)session, "-c", "NONE", "/bin/sh", NULL};
+    GPid child;
+    if (!g_spawn_async_with_pipes(NULL, args, NULL, G_SPAWN_DO_NOT_REAP_CHILD |
+            G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_CLOEXEC_PIPES, NULL, NULL,
+            &child, keepalive, NULL, NULL, NULL)) return -1;
     for (int i=0; i<500; i++) {
         if (waitpid(child,NULL,WNOHANG)==child) return -1;
         if (!access(addr.sun_path,F_OK)) {
@@ -313,9 +320,10 @@ int agent_client(int argc, char **argv, bool mcp) {
     if (i!=argc || (spawn && named)) { usage(); return 2; }
     g_autofree char *unique = NULL;
     pid_t child = 0;
+    int keepalive = -1;
     if (spawn) {
         session = unique = g_uuid_string_random();
-        child = spawn_session();
+        child = spawn_session(&keepalive);
         if (child<0) { g_printerr("Could not start MCP terminal\n"); return 1; }
     }
     g_autofree char *line = g_malloc(REQUEST_MAX+2);
@@ -327,7 +335,7 @@ int agent_client(int argc, char **argv, bool mcp) {
         } else rpc(line);
     }
     if (child>0) {
-        kill(child,SIGTERM);
+        close(keepalive);
         waitpid(child,NULL,0);
     }
     return ferror(stdin) ? 1 : 0;

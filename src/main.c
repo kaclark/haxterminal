@@ -38,6 +38,12 @@ void focus_pane(Pane *p) {
 
 static void switch_page(GtkNotebook *tabs, GtkWidget *page, guint index, gpointer data) {
     (void)tabs; (void)index; (void)data;
+    if (page == app.browser_page) {
+        app.active = NULL;
+        gtk_window_set_title(GTK_WINDOW(app.window), "Haxbrowser — Haxterminal");
+        browser_api->focus();
+        return;
+    }
     focus_pane(g_object_get_data(G_OBJECT(page), "focus"));
 }
 
@@ -104,7 +110,8 @@ void close_pane(Pane *p) {
                 Pane *next = it->data;
                 if (next->page != p->page) continue;
                 g_object_set_data(G_OBJECT(p->page), "focus", next);
-                if (!app.active) focus_pane(next);
+                if (!app.active && gtk_notebook_get_nth_page(tabs, gtk_notebook_get_current_page(tabs)) == p->page)
+                    focus_pane(next);
                 else update_title(next);
                 break;
             }
@@ -114,7 +121,7 @@ void close_pane(Pane *p) {
         gtk_notebook_set_show_tabs(tabs, gtk_notebook_get_n_pages(tabs) > 1);
     }
     release(p);
-    if (!app.panes) gtk_widget_destroy(app.window);
+    if (!app.panes && !app.browser_page) gtk_widget_destroy(app.window);
 }
 
 static void attach_widgets(Pane *p, bool tab, GtkOrientation orientation) {
@@ -191,6 +198,11 @@ static gboolean stop_signal(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+static gboolean bridge_closed(int fd, GIOCondition events, gpointer data) {
+    (void)fd; (void)events;
+    return stop_signal(data);
+}
+
 static void usage(void) {
     g_print("Usage: haxterminal [options] [-- | -e] [command [args...]]\n"
             "       haxterminal ctl [--session NAME] [--pane ID] COMMAND ...\n"
@@ -198,6 +210,8 @@ static void usage(void) {
             "      --agent           Enable same-user local control\n"
             "      --session NAME    Enable control with a named session\n"
             "      --headless        Enable control without a desktop\n"
+            "      --browser-profile NAME   Share a persistent Haxbrowser profile (no agents)\n"
+            "      --browser         Open a Haxbrowser tab alongside the shell\n"
             "  -c, --config FILE     Read kitty.conf settings (NONE skips config)\n"
             "  -o, --override K=V    Override a setting, repeatable\n"
             "  -d, --directory DIR   Start in DIR\n"
@@ -224,6 +238,18 @@ int main(int argc, char **argv) {
 #define OPT(a) (strcmp(arg, a) == 0)
         if (OPT("--help") || OPT("-h")) { usage(); return 0; }
         if (OPT("--version")) { g_print("haxterminal 0.2.0\n"); return 0; }
+        if (OPT("--browser-profile") && i+1 < argc) {
+            app.browser_profile = argv[++i];
+            app.start_browser = true;
+            continue;
+        }
+        if (OPT("--browser")) { app.start_browser = true; continue; }
+        if (OPT("--mcp-child") && i+1 < argc) {
+            session = argv[++i];
+            app.headless = true;
+            g_unix_fd_add(STDIN_FILENO, G_IO_IN | G_IO_HUP | G_IO_ERR, bridge_closed, NULL);
+            continue;
+        }
         if (OPT("--") || OPT("-e")) { i++; break; }
         if (OPT("--agent") || OPT("--headless")) {
             if (!session) session = "default";
@@ -255,11 +281,31 @@ int main(int argc, char **argv) {
             return 2;
         }
     }
+    if (app.browser_profile && (session || g_getenv("HAXTERMINAL_AGENT"))) {
+        g_printerr("Shared browser profiles require a terminal without agent control.\n");
+        return 2;
+    }
+    if (app.headless && app.start_browser) {
+        g_printerr("--browser requires a visible window\n");
+        return 2;
+    }
+#ifdef __APPLE__
+    macos_add_tools();
+    if (!app.headless && macos_bundle()) {
+        app.login_shell = true;
+        if (!dir) dir = g_get_home_dir();
+    }
+#endif
     if (dir && chdir(dir)) { perror(dir); return 2; }
     app.original_size = app.cfg.size;
     g_set_prgname("haxterminal");
+#ifdef GDK_WINDOWING_QUARTZ
+    // GTK 3 Quartz can create a GL context without ever drawing the GL area.
+    app.software = true;
+#endif
     if (!app.headless) gtk_init(NULL, NULL);
     if (session) {
+        app.session = session;
         if (!agent_start(session)) return 1;
         g_unix_signal_add(SIGTERM, stop_signal, NULL);
         g_unix_signal_add(SIGINT, stop_signal, NULL);
@@ -271,6 +317,7 @@ int main(int argc, char **argv) {
         g_main_loop_unref(app.loop);
     } else {
         run_window(argv+i);
+        if (browser_api) browser_api->shutdown();
     }
     agent_stop();
     g_list_free_full(app.panes, (GDestroyNotify)release);
@@ -305,7 +352,11 @@ static void run_window(char **cmd) {
     new_pane(true, 0, cmd);
     if (!app.closing) {
         gtk_widget_show_all(app.window);
+#ifdef __APPLE__
+        macos_setup();
+#endif
         focus_pane(app.active);
+        if (app.start_browser) show_browser();
         gtk_main();
     }
 }

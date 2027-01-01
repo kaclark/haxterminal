@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Haxterminal</title>
+  <defs>
+    <linearGradient id="mint" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#a2ffcf"/>
+      <stop offset=".48" stop-color="#66edc3"/>
+      <stop offset="1" stop-color="#24cabc"/>
+    </linearGradient>
+    <linearGradient id="ink" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#123d40"/>
+      <stop offset=".55" stop-color="#0a292c"/>
+      <stop offset="1" stop-color="#06191e"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="11" width="112" height="110" rx="30" fill="#128e89"/>
+  <rect x="8" y="7" width="112" height="110" rx="30" fill="url(#ink)" stroke="#175358" stroke-width="1"/>
+  <path fill="url(#mint)" d="M36 32H51L45.5 54H59L64.5 32H79.5L64.5 92H49.5L55.5 68H42L36 92H21Z M86 32L110 53L75.5 74L79 60L90 53L82.5 46Z M74 80H102L99 92H71Z"/>
+</svg>

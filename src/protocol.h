@@ -22,6 +22,8 @@ typedef struct {
 extern const Operation operations[];
 const Operation *operation(const char *name);
 bool endpoint(const char *session, struct sockaddr_un *addr);
+int control_socket(bool nonblocking);
+int accept_control(int listener);
 bool same_user(int fd);
 char *serialize(JsonObject *object);
 JsonObject *parse_object(const char *line);

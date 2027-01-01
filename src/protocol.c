@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "protocol.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -10,6 +11,7 @@
 #define INT(name) {name, G_TYPE_INT64, false}
 #define OPT(name) {name, G_TYPE_INT64, true}
 const Operation operations[] = {
+    {"browser", "Open or focus the embedded Haxbrowser tab. Returns the profile for haxctl and haxmcp.", false, {{0}}},
     {"list", "List panes with IDs, dimensions, titles, cursor, process and exit status.", false, {{0}}},
     {"status", "Inspect one pane. Coordinates start at zero.", true, {{0}}},
     {"read", "Read visible text, optionally including up to 5000 preceding rows.", true, {OPT("history")}},
@@ -61,6 +63,9 @@ bool endpoint(const char *session, struct sockaddr_un *addr) {
         return false;
     }
     *addr = (struct sockaddr_un){.sun_family=AF_UNIX};
+#ifdef __APPLE__
+    addr->sun_len = sizeof *addr;
+#endif
     if (g_snprintf(addr->sun_path, sizeof addr->sun_path, "%s/%s.sock", dir, session)
             >= (int)sizeof addr->sun_path) {
         g_printerr("Socket path too long\n");
@@ -69,11 +74,49 @@ bool endpoint(const char *session, struct sockaddr_un *addr) {
     return true;
 }
 
+#ifdef __APPLE__
+// Darwin lacks accept4 and socket creation flags. Set these before handing
+// the descriptor to the main loop, where a new pane could inherit it.
+static int configure_socket(int fd, bool nonblocking) {
+    if (fd < 0) return -1;
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 ||
+        (nonblocking && fcntl(fd, F_SETFL, O_NONBLOCK) < 0)) {
+        int err = errno;
+        close(fd);
+        errno = err;
+        return -1;
+    }
+    return fd;
+}
+
+int control_socket(bool nonblocking) {
+    return configure_socket(socket(AF_UNIX, SOCK_STREAM, 0), nonblocking);
+}
+
+int accept_control(int listener) {
+    return configure_socket(accept(listener, NULL, NULL), true);
+}
+
+bool same_user(int fd) {
+    uid_t uid;
+    gid_t gid;
+    return !getpeereid(fd, &uid, &gid) && uid == geteuid();
+}
+#else
+int control_socket(bool nonblocking) {
+    return socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | (nonblocking ? SOCK_NONBLOCK : 0), 0);
+}
+
+int accept_control(int listener) {
+    return accept4(listener, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+}
+
 bool same_user(int fd) {
     struct ucred peer;
     socklen_t size = sizeof peer;
     return !getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) && peer.uid == geteuid();
 }
+#endif
 
 char *serialize(JsonObject *object) {
     g_autoptr(JsonNode) root = json_node_new(JSON_NODE_OBJECT);

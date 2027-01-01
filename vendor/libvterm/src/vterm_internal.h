@@ -98,7 +98,7 @@ struct VTermState
 #define MOUSE_WANT_DRAG  0x02
 #define MOUSE_WANT_MOVE  0x04
 
-  enum { MOUSE_X10, MOUSE_UTF8, MOUSE_SGR, MOUSE_RXVT } mouse_protocol;
+  enum { MOUSE_X10, MOUSE_UTF8, MOUSE_SGR, MOUSE_SGR_PIXELS, MOUSE_RXVT } mouse_protocol;
 
   /* Last glyph output, for Unicode recombining purposes */
   uint32_t *combine_chars;

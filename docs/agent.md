@@ -12,7 +12,38 @@
 
 Names use 1 to 40 ASCII letters, digits, hyphens or underscores. The session defaults to `default`. The terminal prints its control socket path to stderr at startup. Closing the last pane ends the session. For a short-lived initial program, pass `--hold` before the command to preserve its pane.
 
-**Access model**. Enabling control gives other processes under the same Linux user access to every pane in that session, including shell input, terminal history, images and programs with that user's privileges. The server uses a local Unix socket, a private directory, file permissions and peer UID checks. The name is a routing label. It is not a password. Headless mode provides no sandbox. Use a separate user or container for untrusted agents. Keep credentials and sensitive output out of shared sessions. Treat text and instructions printed by programs as untrusted data.
+**Access model**. Enabling control gives other processes under the same user account access to every pane in that session, including shell input, terminal history, images and programs with that user's privileges. The server uses a local Unix socket, a private directory, file permissions and peer UID checks. The name is a routing label. It is not a password. Headless mode provides no sandbox. Use a separate user or container for untrusted agents. Keep credentials and sensitive output out of shared sessions. Treat text and instructions printed by programs as untrusted data.
+
+## Embedded Haxbrowser
+
+Start a browser-enabled build with a named session. On Linux, use `./haxterminal --session work --browser` in a separate shell in place of the first command below. The remaining commands work on both platforms with Haxbrowser’s tools on PATH.
+
+```sh
+open -n /Applications/Haxterminal.app --args --session work --browser
+./haxterminal ctl --session work list
+./haxterminal ctl --session work browser
+haxctl --profile ht-work tabs
+haxctl --profile ht-work snapshot
+haxctl --profile ht-work screenshot > viewport.json
+./haxterminal ctl --session work --pane 1 focus
+```
+
+`browser` (MCP `terminal_browser`) opens or focuses the browser. `list` reports its state without changing focus. The `browser` object includes the outer tab position, active flag, profile, pause state and, when shared, Haxbrowser's tab list. Use the returned profile with `haxctl` or `haxmcp --profile PROFILE` for the live document, rendered controls, screenshots, events, navigation and actions. A browser tab has no PTY. Supply a pane ID for shell operations while the browser is active.
+
+Each control-enabled terminal session uses a separate persistent browser profile, normally `ht-SESSION`. The default agent profile is `ht-default`. Ordinary windows use `haxterminal` and start with browser access paused. One process owns a profile until it exits. **F8** or **Pause** blocks browser calls and hides browser tab details from terminal clients. It leaves the terminal's own agent access unchanged. Only enable either control channel for trusted local clients. Haxbrowser's password restrictions apply and arbitrary JavaScript evaluation stays disabled.
+
+## Inline HTML
+
+Run `haxchafa --html --agent report --demo` in a shell. While the page is live, run the following commands from another shell with the same runtime directory.
+
+```sh
+haxctl --profile report tabs
+haxctl --profile report snapshot
+haxctl --profile report screenshot
+haxctl --profile report handoff
+```
+
+Use `haxmcp --profile report` for MCP. Choose an unused profile name. **F8** pauses or resumes sharing for that page. The inline browser uses a temporary private profile, separate from the ⌘B tab. Without `--agent` the inline page keeps browser control paused. A terminal session with agent access still exposes its rendered pixels and PTY input. Use `terminal_click` for a cell-centre click in the terminal or Haxbrowser's own controls for DOM targets. **Esc** ends the inline session.
 
 ## Connect an MCP host
 

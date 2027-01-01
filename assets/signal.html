@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal Lab</title>
+<style>
+* { box-sizing:border-box }
+:root { color-scheme:dark; --mint:#79fbd0; --line:#364855 }
+body { margin:0; background:#101921; color:#f0f7f6; font:14px -apple-system,sans-serif }
+main { display:grid; grid-template-rows:auto 1fr auto; min-height:265px; height:100vh; gap:14px;
+       padding:clamp(12px,3vw,36px); background:linear-gradient(140deg,#16242d,#0b131a 65%) }
+header,footer,nav,label { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+header,footer { justify-content:space-between }
+h1 { margin:0; font-size:clamp(19px,3vw,32px); letter-spacing:-.04em; font-weight:600 }
+strong,output,button,span { font:13px ui-monospace,monospace }
+strong { font-size:1em; font-style:italic; font-weight:bold; padding-right:14px; color:var(--mint) }
+span { color:#a2b4bf; font-size:11px; letter-spacing:.08em }
+figure { position:relative; overflow:hidden; border:1px solid var(--line); margin:0; background:#091117; border-radius:10px }
+canvas { position:absolute; width:100%; height:100%; cursor:crosshair }
+figcaption { position:absolute; left:14px; top:10px; pointer-events:none; color:var(--mint) }
+button { border:1px solid var(--line); border-radius:7px; padding:8px 13px; background:#1b2933; color:#e9f4f9; cursor:pointer }
+nav { gap:5px }
+button[aria-pressed=true] { color:#0a2722; background:var(--mint) }
+button:hover,button:focus-visible { border-color:white; background:#e0fff5; color:#111b24 }
+input { width:clamp(72px,15vw,175px); accent-color:var(--mint) }
+output { color:var(--mint) }
+@media(max-width:560px){ main{min-height:360px;gap:9px} header>span{display:none} }
+</style></head><body>
+<main>
+<header><h1><strong>H›_</strong>Signal Lab</h1><span>MOVE TO SHAPE &nbsp; / &nbsp; CLICK TO HOLD</span></header>
+<figure>
+<canvas aria-label="Interactive signal plot"></canvas>
+<figcaption><output id="state">01 / Tide</output></figcaption>
+</figure>
+<footer>
+<nav aria-label="Waveform">
+<button aria-pressed="true">Tide</button><button aria-pressed="false">Pulse</button><button aria-pressed="false">Orbit</button>
+</nav>
+<label>Density <input type="range" min="2" max="14" value="6"><output id="value">06</output></label>
+<button id="pause">Pause</button>
+</footer>
+</main>
+<script>
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const density = document.querySelector('input'), buttons = document.querySelectorAll('nav button');
+const pause = document.querySelector('#pause');
+let mode=0, held=false, phase=0, x=.55, y=.38;
+function update(){
+  document.querySelector('#state').textContent = '0'+(mode+1)+' / '+buttons[mode].textContent+(held?'  ·  Held':'');
+  pause.textContent = held ? 'Resume' : 'Pause';
+  document.querySelector('#value').textContent = density.value.padStart(2,'0');
+  draw();
+}
+buttons.forEach((b,i)=>b.onclick=()=>{
+  mode=i;
+  buttons.forEach(v=>v.setAttribute('aria-pressed',String(v===b)));
+  update();
+});
+pause.onclick = canvas.onclick = ()=>{held=!held; update()};
+canvas.onpointermove=e=>{
+  if(held)return;
+  x=e.offsetX/canvas.clientWidth;
+  y=e.offsetY/canvas.clientHeight;
+  draw();
+};
+density.oninput=update;
+function draw(){
+  const w=canvas.width,h=canvas.height;
+  ctx.clearRect(0,0,w,h);
+  ctx.fillStyle='#23363f';
+  for(let i=12;i<w;i+=24)for(let j=12;j<h;j+=24)ctx.fillRect(i,j,1.5,1.5);
+  const ink=ctx.createLinearGradient(0,0,w,0);
+  ink.addColorStop(0,'#4591ff'); ink.addColorStop(.52,'#64ffd1'); ink.addColorStop(1,'#efc977');
+  ctx.strokeStyle=ink;
+  for(let n=0;n<=30;n++){
+    ctx.beginPath();
+    const a=n/30;
+    ctx.globalAlpha=.35+.65*a;
+    ctx.lineWidth=n===30?2:1;
+    for(let i=0;i<=w;i+=2){
+      const u=i/w, v=(u-x)*density.value, z=v*2+phase+a*(3+y*4);
+      const wave=mode===0?Math.sin(z)*Math.cos(v*.48+a):
+                 mode===1?Math.cos(z*2)*Math.exp(-Math.abs(v)*.5):Math.sin(z+a)*Math.sin(v*.7+phase);
+      const py=h*(.54+(a-.5)*.23+wave*(.23+y*.14)*Math.sin(u*Math.PI));
+      ctx.lineTo(i,py);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+}
+new ResizeObserver(()=>{canvas.width=canvas.clientWidth;canvas.height=canvas.clientHeight;draw()}).observe(canvas);
+setInterval(()=>{if(!held){phase+=.10;draw()}},65);
+update();
+</script></body></html>

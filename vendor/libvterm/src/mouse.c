@@ -36,6 +36,7 @@ static void output_mouse(VTermState *state, int code, int pressed, int modifiers
     }
     break;
 
+  case MOUSE_SGR_PIXELS:
   case MOUSE_SGR:
     vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "<%d;%d;%d%c",
         code | modifiers, col + 1, row + 1, pressed ? 'M' : 'm');
@@ -49,6 +50,11 @@ static void output_mouse(VTermState *state, int code, int pressed, int modifiers
         code | modifiers, col + 1, row + 1);
     break;
   }
+}
+
+bool vterm_mouse_pixels(const VTerm *vt)
+{
+  return vt->state->mouse_protocol == MOUSE_SGR_PIXELS;
 }
 
 void vterm_mouse_move(VTerm *vt, int row, int col, VTermModifier mod)

@@ -216,6 +216,17 @@ static JsonObject *dispatch(Peer *peer) {
 #define IS(name) (!strcmp(op,name))
 #define INT(name,def) json_object_get_int_member_with_default(q,name,def)
 #define STR(name) json_object_get_string_member(q,name)
+    if (IS("browser")) {
+        const char *error = open_browser();
+        if (error) return reply(error);
+    }
+    if (app.browser_page && (IS("list") || IS("browser"))) {
+        JsonObject *state = browser_api->state();
+        json_object_set_boolean_member(state, "active", !app.active);
+        json_object_set_int_member(state, "tab", gtk_notebook_page_num(GTK_NOTEBOOK(app.tabs), app.browser_page)+1);
+        json_object_set_object_member(o, "browser", state);
+        if (IS("browser")) return g_steal_pointer(&o);
+    }
     if (IS("list")) {
         JsonArray *list = json_array_new();
         for (GList *it=app.panes; it; it=it->next) {
@@ -227,7 +238,8 @@ static JsonObject *dispatch(Peer *peer) {
         return g_steal_pointer(&o);
     }
     Pane *p = lookup(INT("pane",0));
-    if (!p) return reply("Pane no longer exists");
+    if (!p && !IS("new-tab") && !IS("exec"))
+        return reply(!INT("pane",0) && app.browser_page ? "Browser active. Specify a terminal pane ID" : "Pane no longer exists");
     if (IS("new-tab") || IS("split") || IS("exec")) {
         if (IS("split") && app.headless) return reply("Headless sessions use new-tab instead of splits");
         GtkOrientation orientation = GTK_ORIENTATION_HORIZONTAL;
@@ -248,7 +260,8 @@ static JsonObject *dispatch(Peer *peer) {
         if (!p) return reply("Cannot start PTY");
         if (IS("exec")) {
             p->held = true;
-            activate(previous);
+            if (previous) activate(previous);
+            else if (app.browser_page) open_browser();
         }
     } else if (IS("close")) {
         json_object_set_int_member(o,"pane",p->id);
@@ -309,6 +322,10 @@ static JsonObject *dispatch(Peer *peer) {
             if (col<0 || col>=t->cols || row<0 || row>=t->rows || button<1 || button>3)
                 return reply("Invalid cell or button");
             if (!t->mouse || t->offset) return reply("Mouse reporting is inactive or scrolled back");
+            if (vterm_mouse_pixels(t->vt)) {
+                row = row*t->ch + t->ch/2;
+                col = col*t->cw + t->cw/2;
+            }
             vterm_mouse_move(t->vt,row,col,0);
             vterm_mouse_button(t->vt,button,true,0);
             vterm_mouse_button(t->vt,button,false,0);
@@ -414,7 +431,7 @@ static gboolean check_clients(gpointer data) {
 
 static gboolean incoming(int fd, GIOCondition events, gpointer data) {
     (void)events; (void)data;
-    int conn = accept4(fd,NULL,NULL,SOCK_NONBLOCK | SOCK_CLOEXEC);
+    int conn = accept_control(fd);
     if (conn<0) return G_SOURCE_CONTINUE;
     if (!same_user(conn) || g_list_length(server.peers)>=16) {
         close(conn);
@@ -442,7 +459,7 @@ bool agent_start(const char *session) {
     // Only remove stale sockets while holding this session's exclusive lock.
     struct stat st;
     if (!lstat(path,&st) && S_ISSOCK(st.st_mode) && st.st_uid==geteuid()) unlink(path);
-    server.fd = socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0);
+    server.fd = control_socket(true);
     if (server.fd<0 || bind(server.fd,(struct sockaddr *)&server.addr,sizeof server.addr) ||
         chmod(path,0600) || listen(server.fd,16)) {
         g_printerr("Cannot listen at %s: %s\n",path,g_strerror(errno));

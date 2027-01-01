@@ -22,16 +22,17 @@ typedef struct {
 
 typedef struct {
     Config cfg;
-    GtkWidget *window, *tabs;
+    GtkWidget *window, *tabs, *browser_page;
     GList *panes;
     Pane *active;
     const char *title;
+    const char *session, *browser_profile;
     double original_size;
     int status;
     unsigned next_id;
     bool headless;
     GMainLoop *loop;
-    bool hold, software, closing;
+    bool hold, software, closing, login_shell, start_browser;
 } App;
 
 extern App app;
@@ -52,6 +53,18 @@ void pty_close(Pane *p);
 void input_init(Pane *p);
 void input_free(Pane *p);
 gboolean key_event(GtkWidget *widget, GdkEventKey *ev, gpointer data);
+bool pane_action(Pane *p, guint key);
+#include "../browser/api.h"
+char *browser_module_path(void);
+extern const BrowserAPI *browser_api;
+const char *open_browser(void);
+void show_browser(void);
+#ifdef __APPLE__
+bool macos_bundle(void);
+void macos_add_tools(void);
+void macos_setup(void);
+bool macos_key(GdkEventKey *event);
+#endif
 void render_init(Pane *p);
 void render_font(Pane *p);
 void render_free(Pane *p);
