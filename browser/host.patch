@@ -323,15 +323,74 @@
 +        g_warning("Cannot bind control socket: %s", err->message);
      g_signal_connect(service, "incoming", G_CALLBACK(incoming), NULL);
      g_socket_service_start(service);
+--- macos_launcher.m
++++ macos_launcher.m
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ #import <Cocoa/Cocoa.h>
+ #include "platform.h"
++#include "catalog.h"
+
+ // Only the generated keyword and locally derived id contribute to a launcher path.
+@@ -16,5 +16,5 @@
+     NSDictionary *bundle = [NSDictionary dictionaryWithContentsOfFile:plist];
+     return [bundle[@"HaxAppID"] isEqual:@(str(info, "app_id"))] &&
+-           [bundle[@"HaxProfile"] isEqual:@(browser.profile)] &&
++           [bundle[@"HaxProfile"] isEqual:@(host_pwa_profile())] &&
+            [bundle[@"CFBundleExecutable"] isEqual:@"hax-launch"];
+ }
+@@ -44,5 +44,5 @@
+         @"CFBundleName" : @(str(info, "keyword")),
+         @"CFBundleVersion" : @"1",
+-        @"HaxProfile" : @(browser.profile),
++        @"HaxProfile" : @(host_pwa_profile()),
+         @"HaxAppID" : identifier,
+         @"HaxExecutable" : @(browser.executable),
 --- pwa.c
 +++ pwa.c
-@@ -139,4 +139,5 @@
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ #include "platform.h"
++#include "catalog.h"
+ #include <errno.h>
+ #include <glib/gstdio.h>
+@@ -45,5 +45,5 @@
+     if (!same_origin(id, start) || !in_scope(info, str(info, "start_url")) || !*str(info, "name"))
+         return NULL;
+-    g_autofree char *key = g_strconcat(browser.profile, "\n", str(info, "manifest_id"), NULL);
++    g_autofree char *key = g_strconcat(host_pwa_profile(), "\n", str(info, "manifest_id"), NULL);
+     return g_compute_checksum_for_string(G_CHECKSUM_SHA256, key, -1);
+ }
+@@ -53,7 +53,14 @@
+ }
+
++static char *catalog_directory(void) {
++    const char *profile = host_pwa_profile();
++    if (eq(profile, browser.profile)) return g_build_filename(browser.dir, "webapps", NULL);
++    return g_build_filename(g_get_user_data_dir(), "haxbrowser", profile, "webapps", NULL);
++}
++
+ char *pwa_record_path(const char *id, const char *ext) {
+     g_assert(pwa_valid_id(id));
+-    return g_strdup_printf("%s/webapps/%s.%s", browser.dir, id, ext);
++    g_autofree char *dir = catalog_directory();
++    return g_strdup_printf("%s/%s.%s", dir, id, ext);
+ }
+
+@@ -112,5 +119,5 @@
+
+ static JsonArray *installed(void) {
+-    g_autofree char *dir = g_build_filename(browser.dir, "webapps", NULL);
++    g_autofree char *dir = catalog_directory();
+     g_autoptr(GDir) folder = g_dir_open(dir, 0, NULL);
+     g_autoptr(GList) records = NULL;
+@@ -139,4 +146,5 @@
          choose_keyword(info, used);
          g_hash_table_add(used, (gpointer)str(info, "keyword"));
 +        if (!browser.context) continue; // Read-only inline catalog before WebKit starts.
          g_autofree char *path = pwa_record_path(str(info, "app_id"), "json");
          g_autofree char *data = encode(info);
-@@ -189,4 +190,17 @@
+@@ -189,4 +197,17 @@
      if (ambiguous) return failure("Ambiguous app name. Choose a keyword from :apps");
      return match ? json_object_ref(match) : failure("Unknown web app. See :apps for keywords");
 +}
@@ -351,6 +410,12 @@
 
 --- gtk_pwa.c
 +++ gtk_pwa.c
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ #include "browser.h"
++#include "catalog.h"
+ #include <glib/gstdio.h>
+ #include <errno.h>
 @@ -70,10 +70,10 @@
  Tab *launcher_open(JsonObject *info, const char *icon) {
      if (current_tab()) new_window();
@@ -365,6 +430,15 @@
 +    if (!inline_view) gtk_window_present(GTK_WINDOW(app.window));
      return tab;
  }
+@@ -89,6 +89,6 @@
+         gtk_message_dialog_format_secondary_text(
+             GTK_MESSAGE_DIALOG(dialog),
+-            "%s\n\nAdds a desktop launcher and shares sign-ins and agent control with profile %s.",
+-            str(info, "start_url"), browser.profile);
++            "%s\n\nAdds a launcher to profile %s. This window keeps the sign-ins and agent controls of profile %s.",
++            str(info, "start_url"), host_pwa_profile(), browser.profile);
+         gtk_dialog_add_button(GTK_DIALOG(dialog), update ? "Update and open" : "Install and open",
+                               GTK_RESPONSE_ACCEPT);
 --- gtk_passwords.c
 +++ gtk_passwords.c
 @@ -20,5 +20,6 @@

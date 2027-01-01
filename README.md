@@ -125,7 +125,9 @@ To share a live page with an agent, see [inline controls](docs/agent.md#inline-h
 
 Run `haxchafa --apps` to print a grid of installed Haxbrowser apps in the current pane. Each logo has a blue launch keyword underneath. Missing icons use the app’s initial. The command returns to the shell immediately. Rerun it after resizing to fit the new width. Use `--apps --plain` for a text list with full app names. Pipes, redirected output and terminals without supported graphics use text automatically.
 
-Use a keyword with `--app` and optionally provide an in-scope path or URL. In a window launched with `haxterminal --browser-profile work`, shell tabs and splits automatically use the `work` catalog.
+On macOS, standalone Haxbrowser, the embedded browser and haxchafa use the `quartz` app catalog by default. Installs, updates and removals in either browser affect the same list and Finder launchers. Rerun `haxchafa --apps` or reopen `:apps` to see changes. The embedded browser keeps its own cookies, passwords and agent permissions.
+
+Use a keyword with `--app` and optionally provide an in-scope path or URL. In a window launched with `haxterminal --browser-profile work`, the embedded browser, shell tabs and splits use the `work` catalog.
 
 ```sh
 haxchafa --apps

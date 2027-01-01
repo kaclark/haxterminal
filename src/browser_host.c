@@ -35,7 +35,7 @@ const char *open_browser(void) {
                 return "Haxbrowser module missing. Install the browser-enabled build.";
             void *module = dlopen(path, RTLD_LOCAL | RTLD_NOW);
             if (!module) return dlerror();
-            browser_api = dlsym(module, "haxbrowser_v1");
+            browser_api = dlsym(module, "haxbrowser_v2");
             if (!browser_api) return dlerror();
         }
         GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -43,7 +43,7 @@ const char *open_browser(void) {
             !app.session ? g_strdup("haxterminal") :
             strlen(app.session) <= 37 ? g_strconcat("ht-", app.session, NULL) :
             g_strdup_printf("ht-%.28s-%08x", app.session, g_str_hash(app.session));
-        if (!browser_api->attach(app.window, page, profile, !app.session)) {
+        if (!browser_api->attach(app.window, page, profile, !app.session, !app.browser_profile)) {
             g_object_ref_sink(page);
             gtk_widget_destroy(page);
             g_object_unref(page);

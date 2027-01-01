@@ -32,6 +32,8 @@ haxctl --profile ht-work screenshot > viewport.json
 
 Each control-enabled terminal session uses a separate persistent browser profile, normally `ht-SESSION`. The default agent profile is `ht-default`. Ordinary windows use `haxterminal` and start with browser access paused. One process owns a profile until it exits. **F8** or **Pause** blocks browser calls and hides browser tab details from terminal clients. It leaves the terminal's own agent access unchanged. Only enable either control channel for trusted local clients. Haxbrowser's password restrictions apply and arbitrary JavaScript evaluation stays disabled.
 
+On macOS, embedded browser sessions share the `quartz` app catalog by default. A controller can list, install, update and remove apps in that catalog, including their Finder launchers. Opening an app in the embedded browser uses the session’s own site data. Opening its Finder launcher uses Quartz. An ordinary window with an explicit `--browser-profile NAME` uses that profile for both its catalog and its browser session.
+
 ## Inline HTML
 
 Run `haxchafa --html --agent report --demo` in a shell. While the page is live, run the following commands from another shell with the same runtime directory.

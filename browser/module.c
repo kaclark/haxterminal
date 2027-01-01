@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "browser.h"
 #include "api.h"
+#include "catalog.h"
 #include <glib/gstdio.h>
 #ifdef __APPLE__
 #include <libproc.h>
@@ -13,12 +14,35 @@ GtkWidget *host_window, *host_page;
 Window *embedded;
 int browser_start(int argc, char **argv);
 
-static gboolean attach(GtkWidget *window, GtkWidget *page, const char *profile, gboolean paused) {
+// Only installation metadata and launcher identities use this profile.
+// The WebKit store, control socket and credential store keep browser.profile.
+static const char *catalog_profile;
+
+const char *host_pwa_profile(void) {
+    return catalog_profile ? catalog_profile : browser.profile;
+}
+
+static gboolean attach(GtkWidget *window, GtkWidget *page, const char *profile, gboolean paused,
+                       gboolean default_catalog) {
     host_window = window;
     host_page = page;
     g_object_add_weak_pointer(G_OBJECT(page), (gpointer *)&host_page);
     if (!browser.context) {
         g_autofree char *exe = g_build_filename(g_get_home_dir(), ".local", "bin", "haxbrowser", NULL);
+#ifdef __APPLE__
+        catalog_profile = default_catalog ? HAX_DEFAULT_PROFILE : NULL;
+        // Finder launchers need the standalone browser and its adjacent hax-launch.
+        g_autofree char *bin = g_build_filename(g_get_home_dir(), "Applications", "Haxbrowser.app",
+                                               "Contents", "MacOS", NULL);
+        g_autofree char *bundle = g_build_filename(bin, "haxbrowser", NULL);
+        g_autofree char *helper = g_build_filename(bin, "hax-launch", NULL);
+        if (g_file_test(bundle, G_FILE_TEST_IS_EXECUTABLE) && g_file_test(helper, G_FILE_TEST_IS_EXECUTABLE)) {
+            g_free(exe);
+            exe = g_steal_pointer(&bundle);
+        }
+#else
+        (void)default_catalog;
+#endif
         char *args[] = {exe, "--profile", (char *)profile, "--paused", NULL};
         return browser_start(paused ? 4 : 3, args) == 0;
     }
@@ -103,4 +127,4 @@ static void shutdown_module(void) {
     if (path) g_unlink(path);
 }
 
-const BrowserAPI haxbrowser_v1 = {attach, focus, key, action, state, shutdown_module};
+const BrowserAPI haxbrowser_v2 = {attach, focus, key, action, state, shutdown_module};

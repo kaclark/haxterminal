@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -14,8 +15,16 @@ import time
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
+        if self.path == "/catalog.webmanifest":
+            self.send_header("Content-Type", "application/manifest+json")
+            self.end_headers()
+            self.wfile.write(b'{"id":"/catalog","name":"Test Notes","start_url":"/catalog","scope":"/"}')
+            return
         self.send_header("Content-Type", "text/html")
         self.end_headers()
+        if self.path == "/catalog":
+            self.wfile.write(b'<link rel="manifest" href="/catalog.webmanifest"><h1>Catalog test</h1>')
+            return
         self.wfile.write(b"""<title>Canvas test</title><h1>Ready</h1><input>
           <button onclick="document.querySelector('h1').textContent=document.querySelector('input').value">Apply</button>
           <a href="/next">Next</a>""")
@@ -33,10 +42,38 @@ def web(method, **params):
     return json.loads(result.stdout)
 
 
+def check_catalog():
+    assert profile == "ht-test"
+    web("navigate", url=url+"catalog")
+    web("wait", text="Catalog test")
+    info = web("pwa_install")
+    app_id = info["app_id"]
+    assert web("pwa_install")["app_id"] == app_id
+    bundle, = Path(root, "Apps").glob("*.app")
+    metadata = plistlib.loads((bundle/"Contents/Info.plist").read_bytes())
+    assert metadata["HaxProfile"] == "quartz" and metadata["HaxAppID"] == app_id
+    record = Path(root, "haxbrowser", "quartz", "webapps", app_id+".json")
+    assert record.is_file()
+    assert not Path(root, "haxbrowser", profile, "webapps").exists()
+    # Simulate an external catalog change while the embedded browser stays open.
+    parked = record.rename(Path(root, "parked.json"))
+    assert not web("pwa_list")["apps"]
+    parked.rename(record)
+    assert [app["app_id"] for app in web("pwa_list")["apps"]] == [app_id]
+    listing = [Path(binary).with_name("haxchafa"), "--apps", "--plain"]
+    assert "Test Notes" in subprocess.check_output(listing, text=True, timeout=10)
+    assert "Test Notes" not in subprocess.check_output(listing+["--profile", profile], text=True, timeout=10)
+    assert not web("pwa_uninstall", keyword=info["keyword"])["installed"]
+    assert not bundle.exists() and not web("pwa_list")["apps"]
+    assert "Test Notes" not in subprocess.check_output(listing, text=True, timeout=10)
+    print("Embedded install, update, Quartz launcher, inline listing and removal passed")
+
+
 binary = str(Path(sys.argv[1]).resolve())
 with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.0.0.1", 0), Page) as http:
     os.environ.update(XDG_DATA_HOME=root, XDG_RUNTIME_DIR=root, XDG_CONFIG_HOME=root,
-                      XDG_CACHE_HOME=root+"/cache", SHELL="/bin/sh")
+                      XDG_CACHE_HOME=root+"/cache", HAX_APP_DIR=root+"/Apps", SHELL="/bin/sh")
+    os.environ.pop("HAXCHAFA_PROFILE", None)
     threading.Thread(target=http.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{http.server_port}/"
     server = subprocess.Popen([binary, "--session", "test", "-c", "NONE", "/bin/sh"])
@@ -69,6 +106,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
                                         input=json.dumps(init)+"\n"+json.dumps(req)+"\n", timeout=10)
         result = json.loads(reply.splitlines()[-1])["result"]
         assert json.loads(result["content"][0]["text"])["profile"] == profile
+        if sys.platform == "darwin":
+            check_catalog()
         web("handoff")
         state = ctl("list")["browser"]
         assert state["paused"] and "tabs" not in state

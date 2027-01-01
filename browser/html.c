@@ -19,7 +19,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
-extern const BrowserAPI haxbrowser_v1;
+extern const BrowserAPI haxbrowser_v2;
 JsonObject *host_app;
 const char *host_runtime;
 gboolean shared_profile, app_logins, inline_view;
@@ -931,7 +931,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         g_unix_signal_add(SIGHUP, stop, NULL);
         gtk_main();
         if (win) quit_browser(FALSE);
-        haxbrowser_v1.shutdown();
+        haxbrowser_v2.shutdown();
     } else if (!page.result) {
         gtk_notebook_set_show_tabs(book(), FALSE);
         gtk_widget_hide(app.bar);
@@ -969,7 +969,7 @@ done:
         clear_slots();
 #endif
         gtk_widget_destroy(host_window);
-        haxbrowser_v1.shutdown();
+        haxbrowser_v2.shutdown();
     }
     if (page.result && shared_profile)
         dprintf(logfd, "Cannot open shared profile %s. Close other windows using this profile and check the connection.\n", name);

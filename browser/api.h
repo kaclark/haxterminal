@@ -5,7 +5,8 @@
 // GTK and WebKit stay on the application's main thread. Only the module
 // includes Haxbrowser headers or links against WebKitGTK.
 typedef struct {
-    gboolean (*attach)(GtkWidget *window, GtkWidget *page, const char *profile, gboolean paused);
+    gboolean (*attach)(GtkWidget *window, GtkWidget *page, const char *profile, gboolean paused,
+                       gboolean default_catalog);
     void (*focus)(void);
     gboolean (*key)(GdkEventKey *event);
     gboolean (*action)(guint key);

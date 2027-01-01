@@ -4,9 +4,9 @@ ifeq ($(OS),Linux)
 override CFLAGS += -fPIC
 endif
 HOSTED := browser protocol commands settings control pwa gtk_pwa gtk_passwords gtk_view
-COPIES := $(addprefix $(OBJ)/,$(addsuffix .c,$(HOSTED)) browser.h)
-$(OBJ)/host.stamp: $(addprefix src/,$(notdir $(COPIES))) $(HOST)/host.patch | $(OBJ)
-	cp $(filter src/%,$^) $(OBJ)/
+COPIES := $(addprefix $(OBJ)/,$(addsuffix .c,$(HOSTED)) browser.h macos_launcher.m)
+$(OBJ)/host.stamp: $(addprefix src/,$(notdir $(COPIES))) $(HOST)/host.patch $(HOST)/catalog.h | $(OBJ)
+	cp $(filter src/%,$^) $(HOST)/catalog.h $(OBJ)/
 	cd $(OBJ) && patch -s -p0 < $(HOST)/host.patch
 	touch $@
 $(COPIES): $(OBJ)/host.stamp
@@ -20,6 +20,8 @@ $(OBJ)/html.o $(OBJ)/apps.o: $(OBJ)/%.o: $(HOST)/%.c $(HOST)/api.h $(HOST)/build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -I$(OBJ) -Isrc $(shell $(PKG_CONFIG) --cflags $(CORE) $(GUI)) -c $< -o $@
 HOST_OBJECTS := $(OBJ)/html.o $(OBJ)/apps.o $(addprefix $(OBJ)/,$(addsuffix .o,$(PLATFORM) platform actions pwa filters settings session library control protocol assets module))
 ifeq ($(OS),Darwin)
+$(OBJ)/macos_launcher.o: $(OBJ)/macos_launcher.m $(OBJ)/host.stamp
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -fobjc-arc -fblocks -Isrc $(shell $(PKG_CONFIG) --cflags $(CORE) $(GUI)) -MMD -MP -c $< -o $@
 FRAMEWORKS += -lbsm
 $(HOST_OBJECTS): $(OBJ)/quartz-prefix
 endif
