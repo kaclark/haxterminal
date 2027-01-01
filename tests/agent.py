@@ -164,7 +164,7 @@ def check_mcp(tmp):
     assert not address.exists()
 
 
-with tempfile.TemporaryDirectory(dir="/tmp") as root:
+with tempfile.TemporaryDirectory(dir=None if "TERMUX_VERSION" in os.environ else "/tmp") as root:
     os.environ["XDG_RUNTIME_DIR"] = root
     check_session(Path(root))
     check_mcp(Path(root))

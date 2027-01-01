@@ -3,7 +3,11 @@ PKGS := gtk+-3.0 epoxy libpng zlib json-glib-1.0
 CPPFLAGS += -Isrc -Ivendor/libvterm/include $(shell pkg-config --cflags $(PKGS))
 CFLAGS ?= -O2 -g
 CFLAGS += -std=gnu11 -Wall -Wextra -MMD -MP
-LDLIBS += $(shell pkg-config --libs $(PKGS)) -lm -lutil
+LDLIBS += $(shell pkg-config --libs $(PKGS)) -lm
+# Android provides forkpty in libc.
+ifeq ($(findstring android,$(shell $(CC) -dumpmachine)),)
+LDLIBS += -lutil
+endif
 PREFIX ?= /usr/local
 VT := $(patsubst %.c,build/%.o,$(wildcard vendor/libvterm/src/*.c))
 CORE := $(VT) build/src/term.o build/src/graphics.o build/src/config.o build/src/key_encoding.o

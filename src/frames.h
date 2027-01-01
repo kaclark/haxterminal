@@ -10,6 +10,9 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#ifdef __ANDROID__
+#include <sys/syscall.h>
+#endif
 #include <unistd.h>
 
 #ifdef __APPLE__
@@ -40,7 +43,12 @@ static inline size_t frame_allocation(size_t bytes) {
 static inline int frame_stride(int width) { return (width*4 + 63) & ~63; }
 #else
 static inline int frame_open(void) {
+#ifdef __ANDROID__
+    // Bionic only exposes the wrapper from API 30. Termux targets API 24.
+    return syscall(SYS_memfd_create, "hax-frame", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+#else
     return memfd_create("hax-frame", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+#endif
 }
 static inline size_t frame_allocation(size_t bytes) { return bytes; }
 static inline int frame_stride(int width) { return width*4; }
