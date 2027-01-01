@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#2489ee"/><stop offset=".48" stop-color="#072267"/><stop offset="1" stop-color="#12101e"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".45" cy="1.16" r="1.2">
+      <stop stop-color="#2489ee"/><stop offset=".58" stop-color="#072267"/><stop offset="1" stop-color="#0f0c24"/>
+    </radialGradient>
+    <linearGradient id="gloss" x2="0" y2="1">
+      <stop stop-color="#a9ebff" stop-opacity=".43"/><stop offset="1" stop-color="#2489ee" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#a9ebff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="21" fill="url(#rim)"/>
+  <rect x="5" y="5" width="118" height="115" rx="18" fill="url(#glass)" stroke="#2489ee" stroke-width="2"/>
+  <path fill="url(#gloss)" d="M7 24Q7 7 24 7h80q17 0 17 17v21Q80 72 7 65Z"/>
+  <path fill="none" stroke="#a9ebff" stroke-width="2" opacity=".7" d="M7 39V23Q7 7 24 7h80q17 0 17 17v11M16 113q6 5 14 5h70"/>
+  <g fill="url(#light)"><g transform="rotate(-23 64 64)" stroke="url(#light)" stroke-width="6" fill="none"><circle cx="64" cy="64" r="41"/><ellipse cx="64" cy="64" rx="19" ry="41"/><path d="M23 64h82M30 40q34 17 68 0M30 88q34-17 68 0"/></g><path stroke="#0b3079" stroke-width="4" d="M72 73 114 62 98 105 92 86Z"/></g>
+</svg>

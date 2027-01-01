@@ -1,0 +1,86 @@
+"""Exercise the built image against a disposable release directory."""
+from hashlib import sha256
+from pathlib import Path
+import io
+import json
+import os
+import subprocess as sp
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+
+
+def run(*args):
+    return sp.check_output(args, cwd=ROOT, text=True).strip()
+
+
+def check(directory, origin):
+    def get(path):
+        with urllib.request.urlopen(origin + path, timeout=5) as response:
+            return response.read()
+
+    for _ in range(50):
+        try:
+            page = get("/")
+            break
+        except (OSError, urllib.error.URLError):
+            time.sleep(.1)
+    else:
+        raise RuntimeError("Could not connect to server")
+    assert page.count(b"No build published") == 6
+    assert get("/client.wasm").startswith(b"\x00asm")
+    for icon in json.loads(get("/suite.webmanifest"))["icons"]:
+        assert get(icon["src"]).startswith(b"\x89PNG")
+
+    linux = directory / "example.tar.gz"
+    with tarfile.open(linux, "w:gz") as tar:
+        info = tarfile.TarInfo("README")
+        info.size = 4
+        tar.addfile(info, io.BytesIO(b"test"))
+    mac = directory / "example.zip"
+    with zipfile.ZipFile(mac, "w") as archive:
+        archive.writestr("Example.app/Contents/Info.plist", "test")
+    for app in ("hax8", "haxterminal", "haxbrowser"):
+        for system, arch, package in (("linux", "x86_64", linux), ("macos", "arm64", mac)):
+            args = [directory / "publish.sh", app, system, arch, "1.0", package]
+            link = run(*args).split()[-1]
+            assert link.encode() in get("/")
+            assert get(link) == package.read_bytes()
+            assert get(link + ".sha256").split()[0].decode() == sha256(package.read_bytes()).hexdigest()
+            assert sp.run(args, capture_output=True).returncode != 0
+    assert b"No build published" not in get("/")
+    old = link
+    args[-2] = "1.1"
+    new = run(*args).split()[-1]
+    assert new.encode() in get("/") and old.encode() not in get("/")
+    assert get(old) == mac.read_bytes()
+    for path in ("/server.c", "/downloads/hax8-linux-x86_64.current", "/releases/"):
+        try:
+            get(path)
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+        else:
+            raise AssertionError(path)
+    print("Passed empty catalog, icons, WASM, six package uploads, checksums and version rollover")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        os.symlink(ROOT / "publish.sh", directory / "publish.sh")
+        releases = directory / "releases"
+        releases.mkdir(mode=0o755)
+        releases.chmod(0o755)
+        run("docker", "compose", "build", "--quiet")
+        image = run("docker", "image", "inspect", "hax-suite-site", "--format", "{{.Id}}")
+        cid = run("docker", "run", "-d", "--rm", "-p", "127.0.0.1::8080",
+                  "-v", f"{releases}:/app/releases:ro", image)
+        try:
+            check(directory, "http://" + run("docker", "port", cid, "8080/tcp"))
+        finally:
+            run("docker", "stop", "-t", "2", cid)

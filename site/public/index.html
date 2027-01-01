@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Hax Suite — Hax8, Haxterminal &amp; Haxbrowser</title>
+  <meta name="description" content="Work with a coding agent in a shared terminal and browser. Get Hax8, Haxterminal and Haxbrowser for Linux and macOS.">
+  <meta name="theme-color" content="#171717">
+  <link rel="manifest" href="/suite.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/mark.svg">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="preload" href="/inter-tight.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/bridge.js" defer></script>
+</head>
+<body id="overview">
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 2v13m-6-6 6 6 6-6M3 15v6h18v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="macos" viewBox="0 0 24 24"><path d="M17.3.6c.2 2.8-2.2 5.5-5 5.4-.2-2.5 2-5 5-5.4M21 8.4c-4.5 2.8-3.2 8 1 9.4-1.3 3.3-3.2 5.7-5 5.7-1.5 0-2.6-1-4.3-1-1.8 0-2.9 1-4.4 1C5 23.5 1.9 17 2 12.6c0-3.8 2.7-6.5 6-6.5 1.6 0 3.1 1 4.4 1 1.3 0 2.8-1.2 4.8-1.2 1.6 0 3 .8 3.8 2.5Z"/></symbol>
+  <symbol id="linux" viewBox="0 0 24 24"><path d="M7 6a5 5 0 0 1 10 0c0 5 4 6 4 12l2 3-6 2-2-2H9l-2 2-6-2 2-3C2 13 7 11 7 6Z"/><path fill="white" d="M9 11q3 2 6 0c1 1 4 7 0 8H9c-4-1-1-7 0-8Z"/><ellipse cx="10" cy="6" rx="1.2" ry="1.7" fill="white"/><ellipse cx="14" cy="6" rx="1.2" ry="1.7" fill="white"/><path fill="white" d="m8.5 9 3.5-2 3.5 2-3.5 1.7Z"/></symbol>
+</svg>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="#overview" aria-label="Hax home"><img src="/mark.svg" width="38" height="38" alt="">Hax</a>
+    <nav aria-label="Main">
+      <a href="#overview">Overview</a>
+      <a href="#apps">Applications</a>
+      <button popovertarget="guide">Install guide</button>
+    </nav>
+    <button class="web" id="install" popovertarget="webapp"><svg><use href="#download"/></svg>Install web app</button>
+  </div>
+</header>
+<main>
+  <section class="hero" aria-labelledby="title">
+    <img class="art" src="/eye.webp" fetchpriority="high" alt="A turquoise eye surrounded by torn paper, halftone dots and sweeping orange and blue ink">
+    <canvas class="art" hidden aria-hidden="true"></canvas>
+    <div class="wrap">
+      <div class="copy">
+        <p class="eyebrow"><span></span> Introducing</p>
+        <h1 id="title">Hax Suite</h1>
+        <p class="lead">A coding agent, a terminal, and a browser that share your workspace.</p>
+        <div class="actions">
+          <a href="#apps" class="primary">Explore apps <svg><use href="#arrow"/></svg></a>
+          <div class="os"><svg><use href="#linux"/></svg>Linux<span></span><svg><use href="#macos"/></svg>macOS</div>
+        </div>
+      </div>
+    </div>
+    <div class="inks" hidden role="group" aria-label="Preview the cover art in a different ink">
+      <button title="Full color" aria-label="Full color" aria-pressed="true"></button>
+      <button title="Cyan" aria-label="Cyan" aria-pressed="false"></button>
+      <button title="Magenta" aria-label="Magenta" aria-pressed="false"></button>
+      <button title="Yellow" aria-label="Yellow" aria-pressed="false"></button>
+      <button title="Black" aria-label="Black" aria-pressed="false"></button>
+    </div>
+  </section>
+
+  <section class="wrap apps" id="apps" aria-label="Applications">
+    <article>
+      <div class="identity"><img src="/hax8.svg" alt=""><div><h2>Hax8</h2><span>Coding agent</span></div></div>
+      <p>Give Codex a project. Follow each edit, command, and browser action as it happens.</p>
+      <button popovertarget="get-hax8"><svg><use href="#download"/></svg>Get Hax8</button>
+    </article>
+    <article>
+      <div class="identity"><img src="/haxterminal.svg" alt=""><div><h2>Haxterminal</h2><span>Terminal emulator</span></div></div>
+      <p>Run shell commands, split panes, and open live web apps right inside your terminal.</p>
+      <button popovertarget="get-haxterminal"><svg><use href="#download"/></svg>Get Haxterminal</button>
+    </article>
+    <article>
+      <div class="identity"><img src="/haxbrowser.svg" alt=""><div><h2>Haxbrowser</h2><span>Web browser</span></div></div>
+      <p>Browse with Vim keys and let an agent work in the same tabs. Press F8 to take back control.</p>
+      <button popovertarget="get-haxbrowser"><svg><use href="#download"/></svg>Get Haxbrowser</button>
+    </article>
+  </section>
+</main>
+<footer>
+  <div class="wrap"><strong>Hax Suite</strong><button popovertarget="guide">Install guide</button><a href="https://github.com/kaclark/haxterminal/tree/main/site">GitHub ↗</a></div>
+</footer>
+
+<div popover id="get-hax8" aria-labelledby="t8" class="panel">
+  <button class="close" popovertarget="get-hax8" aria-label="Close">×</button>
+  <h2 id="t8"><img src="/hax8.svg" alt="">Get Hax8</h2>
+  <p>Install Haxbrowser and browser-enabled Haxterminal first. Hax8 uses your signed-in Codex CLI and can edit files and run commands. Choose a trusted project.</p>
+  <!-- hax8 -->
+  <a href="https://github.com/kaclark/scribe#hax8-on-linux">Build from source ↗</a>
+  <button popovertarget="guide">Install guide</button>
+</div>
+<div popover id="get-haxterminal" aria-labelledby="tt" class="panel">
+  <button class="close" popovertarget="get-haxterminal" aria-label="Close">×</button>
+  <h2 id="tt"><img src="/haxterminal.svg" alt="">Get Haxterminal</h2>
+  <p>Choose the browser-enabled build for Hax8, linked browser tabs, and inline web apps.</p>
+  <!-- haxterminal -->
+  <a href="https://github.com/kaclark/haxterminal#build-and-run">Build from source ↗</a>
+  <button popovertarget="guide">Install guide</button>
+</div>
+<div popover id="get-haxbrowser" aria-labelledby="tb" class="panel">
+  <button class="close" popovertarget="get-haxbrowser" aria-label="Close">×</button>
+  <h2 id="tb"><img src="/haxbrowser.svg" alt="">Get Haxbrowser</h2>
+  <p>For use with Hax8, include the haxmcp helper. Press F8 to pause agent access before entering passwords.</p>
+  <!-- haxbrowser -->
+  <a href="https://github.com/kaclark/haxbrowser#haxbrowser">Build from source ↗</a>
+  <button popovertarget="guide">Install guide</button>
+</div>
+<div popover id="guide" aria-labelledby="tg" class="panel">
+  <button class="close" popovertarget="guide" aria-label="Close">×</button>
+  <h2 id="tg">Install guide</h2>
+  <p>For the complete workspace, start with Haxbrowser and its haxmcp helper. Next install Haxterminal with browser support, then Hax8.</p>
+  <section><h3><svg><use href="#linux"/></svg>Linux</h3>
+    <p>Use <code>uname -m</code> to check your CPU. Choose ARM64 for aarch64. Download the archive and checksum together. Run <code>sha256sum -c NAME.tar.gz.sha256</code> in Downloads, then extract the archive and follow its README.</p>
+  </section>
+  <section><h3><svg><use href="#macos"/></svg>macOS</h3>
+    <p>Check About This Mac for Apple silicon or Intel. Verify the archive with <code>shasum -a 256 -c NAME.zip.sha256</code>, substituting the downloaded filename. Open the ZIP or disk image and move the app to Applications. Follow the package instructions for helper tools and libraries.</p>
+  </section>
+  <p>Sign in to the Codex CLI before opening a trusted folder in Hax8. Prompts and tool results are sent to Codex.</p>
+</div>
+<div popover id="webapp" aria-labelledby="tw" class="panel">
+  <button class="close" popovertarget="webapp" aria-label="Close">×</button>
+  <h2 id="tw"><img src="/mark.svg" alt="">Install Hax Suite</h2>
+  <p>Keep this download center and guide available offline. Each desktop app installs separately.</p>
+  <section><h3>Chrome or Edge</h3><p>Choose Install from the address bar or the browser’s Apps menu if available.</p></section>
+  <section><h3>Safari</h3><p>Choose File → Add to Dock on Mac or Share → Add to Home Screen on iPhone and iPad.</p></section>
+  <p>If your browser has no install option, bookmark this page for quick access.</p>
+</div>
+</body>
+</html>

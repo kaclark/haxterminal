@@ -1,0 +1,41 @@
+// Browser bindings only. Keep links, install help and downloads usable
+// even if the browser cannot load the WebAssembly module.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+
+addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  document.querySelector('#install').addEventListener('click', click => {
+    click.preventDefault();
+    event.prompt();
+  }, {once: true});
+});
+addEventListener('appinstalled', () => { document.querySelector('#install').hidden = true; });
+
+async function bindCanvas() {
+  const art = document.querySelector('img.art');
+  const canvas = document.querySelector('canvas');
+  const tools = document.querySelector('.inks');
+  const {instance} = await WebAssembly.instantiateStreaming(fetch('/client.wasm'));
+  const {memory, pixels, proof} = instance.exports;
+  await art.decode();
+  const bytes = new Uint8Array(memory.buffer, pixels(), 32768);
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  canvas.width = art.naturalWidth;
+  canvas.height = art.naturalHeight;
+  [...tools.children].forEach((button, i) => button.onclick = () => {
+    for (const item of tools.children) item.setAttribute('aria-pressed', item === button);
+    canvas.hidden = i === 0;
+    if (!i) return;
+    ctx.drawImage(art, 0, 0);
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (let at = 0; at < image.data.length; at += bytes.length) {
+      const part = image.data.subarray(at, at + bytes.length);
+      bytes.set(part);
+      proof(part.length, i - 1);
+      part.set(bytes.subarray(0, part.length));
+    }
+    ctx.putImageData(image, 0, 0);
+  });
+  tools.hidden = false;
+}
+bindCanvas().catch(error => console.warn('Ink previews unavailable', error));

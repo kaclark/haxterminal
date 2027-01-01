@@ -2,6 +2,8 @@
 
 A partial C port of [kitty](https://github.com/kovidgoyal/kitty) for Linux and macOS. It adapts kitty 0.32.2's keyboard encoder and uses a bundled copy of libvterm for VT emulation. The terminal runs independently of kitty, Python and Go.
 
+Visit [Hax Suite](https://gethax.piprocess.org/) for desktop downloads and the install guide. The [release site documentation](site/README.md) covers running the container, packaging Linux builds and uploading Linux and macOS releases.
+
 ## Build and run
 
 ### macOS

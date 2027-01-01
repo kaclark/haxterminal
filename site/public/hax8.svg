@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#9554ee"/><stop offset=".48" stop-color="#432075"/><stop offset="1" stop-color="#12101e"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".45" cy="1.16" r="1.2">
+      <stop stop-color="#9554ee"/><stop offset=".58" stop-color="#432075"/><stop offset="1" stop-color="#0f0c24"/>
+    </radialGradient>
+    <linearGradient id="gloss" x2="0" y2="1">
+      <stop stop-color="#eac1ff" stop-opacity=".43"/><stop offset="1" stop-color="#9554ee" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#eac1ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="21" fill="url(#rim)"/>
+  <rect x="5" y="5" width="118" height="115" rx="18" fill="url(#glass)" stroke="#9554ee" stroke-width="2"/>
+  <path fill="url(#gloss)" d="M7 24Q7 7 24 7h80q17 0 17 17v21Q80 72 7 65Z"/>
+  <path fill="none" stroke="#eac1ff" stroke-width="2" opacity=".7" d="M7 39V23Q7 7 24 7h80q17 0 17 17v11M16 113q6 5 14 5h70"/>
+  <g fill="url(#light)"><path fill-rule="evenodd" d="M18 32h12v25h17V32h12v64H47V69H30v27H18zm72-2c-26 0-27 25-16 33-16 10-8 35 16 35s32-25 16-35c11-8 10-33-16-33zm0 11c11 0 11 17 0 17s-11-17 0-17zm0 27c13 0 13 19 0 19s-13-19 0-19z"/></g>
+</svg>

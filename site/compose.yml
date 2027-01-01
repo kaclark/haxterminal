@@ -1,0 +1,16 @@
+name: hax-suite
+services:
+  site:
+    build: .
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:${HAX_PORT:-7655}:8080"
+    volumes:
+      - ./releases:/app/releases:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
