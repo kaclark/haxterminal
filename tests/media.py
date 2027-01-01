@@ -37,11 +37,16 @@ def exercise():
     ctl("run", "haxchafa -f kitty assets/haxterminal.svg")
     wait(lambda: sum(n for n, (r, g, b) in ImageGrab.grab().getcolors(2000000)
                      if g > 180 and b > 130 and r < 165) > 500)
-    ctl("run", "clear && haxchafa --html --rows 14 tests/inline.html")
+    ctl("run", "clear && haxchafa --html tests/inline.html")
     ctl("wait", "Esc Shell", "10000")
     st = ctl("status")
-    left = st["padding"]
-    top = left + (st["cursor_row"] - 14) * st["cell_height"]
+    left = top = st["padding"]
+    for width, height in [(538, 308), (934, 632)]:
+        x("windowsize", "--sync", win, width, height)
+        rows = (height - 2*top) // st["cell_height"]
+        wait(lambda: ctl("status")["rows"] == rows)
+        bottom = top + (rows - 1) * st["cell_height"]
+        wait(lambda: ImageGrab.grab().getpixel((width-40, bottom-3)) == (51, 68, 85))
     target = (left + 303, top + 102)
     wait(lambda: ImageGrab.grab().getpixel(target) == (51, 68, 85))
     x("mousemove", "--window", win, 303+left, top+102)

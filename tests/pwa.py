@@ -42,13 +42,31 @@ def web(method, **kw):
                                                json.dumps(kw)], timeout=20))
 
 
+def check_viewport():
+    for _ in range(60):
+        state = ctl("status")
+        bottom = state["rows"] - 1
+        tab = web("tabs")["tabs"][0]
+        actual = tab["width"], tab["height"], state["cursor_row"]
+        desired = state["cols"] * state["cell_width"], bottom * state["cell_height"], bottom
+        if actual == desired:
+            return
+        time.sleep(.04)
+    raise AssertionError((actual, desired))
+
+
 def launch(path=""):
     ctl("run", "haxchafa --app reader --agent pwatest " + path)
+    for _ in range(200):
+        if (tmp/"run/haxbrowser/pwatest.sock").exists():
+            break
+        time.sleep(.04)
     ctl("wait", "PWA reader", "10000")
     web("wait", text="Welcome back" if not path else "Sign in")
     tab = web("tabs")["tabs"][0]
     assert tab["in_scope"] and tab["keyword"] == "reader" and tab["app_id"] == appid
     assert tab["url"] == origin + (path or "/reader/")
+    check_viewport()
 
 
 def leave():
@@ -88,16 +106,26 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
             time.sleep(.02)
         launch("/reader/login")
         ctl("send", "demo")
+        # Rapid changes should preserve the running page, form and focus.
+        for cols, rows in [(100, 34), (36, 9), (18, 3), (150, 50)] * 5:
+            ctl("resize", str(cols), str(rows))
+        check_viewport()
         ctl("key", "tab")
         ctl("paste", "example")
         ctl("key", "enter")
         web("wait", text="Welcome back")
         leave()
         launch()
+        for cols, rows in [(80, 48), (80, 16), (24, 8), (20, 2), (120, 35)]:
+            ctl("resize", str(cols), str(rows))
+            check_viewport()
+            if cols == 24:
+                ctl("wait", "Esc|<|>|R", "3000")
+        web("wait", text="Welcome back")
         leave()
         assert record.read_text() == metadata
         assert list((tmp/"haxbrowser"/profile).iterdir()) == [record.parent]
     finally:
         server.terminate()
         server.wait(timeout=8)
-print("PWA registration, scope, login, persistent cookie and shell return passed")
+print("PWA registration, scope, live resizing, login, persistent cookie and shell return passed")

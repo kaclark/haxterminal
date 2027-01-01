@@ -83,6 +83,8 @@ haxchafa --html --print ./report.html
 
 The demo runs locally. Hover over a preset, drag the density slider or move over the canvas. Click the plot to hold it. **Esc**, **Ctrl+C** or the **Esc Shell** button stops the app and leaves its last frame above the prompt. Use `--print` to return after one viewport snapshot at page load. Apps that fetch data after load may need interactive mode.
 
+Inline pages and PWAs fill the pane down to a one-row toolbar. Resize the window or drag a split divider to reflow the live page. Narrow panes use **Esc | < | > | R** for shell, back, forward and reload. Use `--rows N` to cap the page height. The page shrinks to fit smaller panes and grows back up to that limit.
+
 This is a foreground command. A private Haxbrowser WebKit view runs the page and its JavaScript offscreen. Chafa streams changed frames to a single Kitty placement in the normal terminal buffer. Pixel mouse reporting (SGR 1016) carries motion, drag, click and scroll events back to WebKit. Type into focused controls or paste with **⌘V** on macOS or **Ctrl+Shift+V** on Linux. The bottom strip has back, forward and reload controls. Resize the pane to change the viewport. Use a direct PTY with an interactive stdin and stdout.
 
 Use HTTP(S) for SPAs that need an origin, module imports or a development server. On macOS only open trusted content with the local Quartz engine. The inline view uses temporary browser data, suppresses downloads and permission prompts, and supports one foreground page. The final image stays visible in terminal history until cleared or evicted. It does not retain a running browser. For a persistent browser session and native browser UI use **⌘B** or **Ctrl+Shift+B**.

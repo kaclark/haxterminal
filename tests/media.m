@@ -59,6 +59,7 @@ static gboolean inline_test(gpointer data) {
     int width = cairo_image_surface_get_width(im->surface);
     int height = cairo_image_surface_get_height(im->surface);
     if (width < 310 || height < 112) return G_SOURCE_CONTINUE;
+    if (im->row != 0 || im->rows != t->rows - 1 || im->cols != t->cols) return G_SOURCE_CONTINUE;
     int x = 303, y = 102;
     int stride = cairo_image_surface_get_stride(im->surface);
     unsigned char *pixels = cairo_image_surface_get_data(im->surface);
@@ -68,13 +69,22 @@ static gboolean inline_test(gpointer data) {
     y += app.cfg.padding + im->row*t->ch;
     gboolean handled;
     switch (step) {
-    case 0: {
+    case 0:
+        if (color != 0xff334455) return G_SOURCE_CONTINUE;
+        gtk_window_resize(GTK_WINDOW(app.window), 520, 306);
+        break;
+    case 1:
+        if (t->cols*t->cw > 520 || t->rows*t->ch > 306) return G_SOURCE_CONTINUE;
+        gtk_window_resize(GTK_WINDOW(app.window), 820, 490);
+        break;
+    case 2: {
+        if (t->cols*t->cw < 740 || t->rows*t->ch < 400) return G_SOURCE_CONTINUE;
         if (color != 0xff334455) return G_SOURCE_CONTINUE;
         GdkEventMotion move = {.type=GDK_MOTION_NOTIFY, .x=x, .y=y};
         g_signal_emit_by_name(p->box, "motion-notify-event", &move, &handled);
         break;
     }
-    case 1: {
+    case 3: {
         if (color != 0xffff0066) return G_SOURCE_CONTINUE;
         GdkEventButton click = {.type=GDK_BUTTON_PRESS, .x=x, .y=y, .button=1};
         g_signal_emit_by_name(p->box, "button-press-event", &click, &handled);
@@ -82,11 +92,11 @@ static gboolean inline_test(gpointer data) {
         g_signal_emit_by_name(p->box, "button-release-event", &click, &handled);
         break;
     }
-    case 2:
+    case 4:
         if (*(uint32_t *)(pixels + stride*110 + 310*4) != 0xff00ffaa) return G_SOURCE_CONTINUE;
         key(@"\033", kVK_Escape, 0);
         break;
-    case 3:
+    case 5:
         if (p->pid) return G_SOURCE_CONTINUE;
         g_assert_cmpint(p->status, ==, 0);
         g_assert_true(!t->mouse && t->cursor && !t->alt);

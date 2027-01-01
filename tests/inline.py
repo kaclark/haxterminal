@@ -78,8 +78,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
         web("wait", text="hello 世界")
         ctl("send", f"\033[<65;160;{y}M")
         until(lambda: web("snapshot")["scrollY"] > 0)
-        ctl("resize", 99, 27)
-        until(lambda: web("tabs")["tabs"][0]["width"] == 99*state["cell_width"])
+        for rows in (27, 7, 35):
+            ctl("resize", 99, rows)
+            until(lambda: web("tabs")["tabs"][0]["height"] == min(12, rows-1)*state["cell_height"])
+        assert web("tabs")["tabs"][0]["width"] == 99*state["cell_width"]
         ctl("key", "escape")
         until(lambda: not ctl("status")["mouse"])
         assert ctl("status")["cursor_visible"]

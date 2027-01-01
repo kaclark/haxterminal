@@ -24,7 +24,7 @@ typedef GString *(*FrameEncoder)(const guint8 *, int, int, int, int, int, guint)
 static struct {
     FrameEncoder encode;
     struct termios saved;
-    int cols, rows, cw, ch, top, limit, result;
+    int cols, rows, term_rows, cw, ch, top, limit, result;
     guint id, escape, failures;
     gboolean once, busy, paste, active, dirty, agent;
     gint64 deadline, last;
@@ -34,6 +34,15 @@ static struct {
     char *status;
     const char *local_file, *local_url;
 } page;
+
+// A drag can end at its original dimensions between two frame ticks.
+// The terminal may still have reflowed the image and toolbar.
+static volatile sig_atomic_t resized;
+
+static void window_changed(int signum) {
+    (void)signum;
+    resized = 1;
+}
 
 static void restore(void) {
     if (!page.active) return;
@@ -52,25 +61,47 @@ static gboolean stop(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+static gboolean size_changed(struct winsize size) {
+    return page.cols != size.ws_col || page.term_rows != size.ws_row ||
+           page.cw != size.ws_xpixel / size.ws_col || page.ch != size.ws_ypixel / size.ws_row;
+}
+
 static void resize_page(struct winsize size) {
-    if (page.top) {
-        printf("\033_Ga=d,d=I,i=%u,q=2;\033\\\r\033[K\033[%dA", page.id, page.rows);
-    }
+    // A full viewport always begins on line one. During a window drag keep
+    // the previous Kitty image in place until its replacement is ready.
+    gboolean anchored = page.top == 1 && page.rows == page.term_rows - 1 &&
+                        page.limit >= size.ws_row - 1;
+    if (page.top) printf("\r\033[K");
+    if (page.top && !anchored) printf("\033[%dA", page.rows);
     page.cols = size.ws_col;
-    page.rows = MIN(page.limit, MAX(1, (int)size.ws_row - 3));
-    page.cw = MAX(1, size.ws_xpixel / size.ws_col);
-    page.ch = MAX(1, size.ws_ypixel / size.ws_row);
-    page.top = 0;
+    page.term_rows = size.ws_row;
+    // The prompt reuses the toolbar row when the foreground page exits.
+    page.rows = MIN(page.limit, page.term_rows - 1);
+    page.cw = size.ws_xpixel / size.ws_col;
+    page.ch = size.ws_ypixel / size.ws_row;
     page.hover = page.pressed = 0;
     g_clear_pointer(&page.previous, g_bytes_unref);
     g_clear_pointer(&page.status, g_free);
-    // Make room in the primary buffer, then ask where it landed. Early in
-    // shell history the cursor need not be anywhere near the bottom.
-    for (int i = 0; i < page.rows; i++) printf("\r\n");
-    printf("\r\033[%dA\033[6n", page.rows);
+    if (!anchored) {
+        // Reserve lines once at launch and remeasure capped inline pages
+        // after reflow, even if --rows kept the WebKit height unchanged.
+        page.top = 0;
+        for (int i = 0; i < page.rows; i++) printf("\r\n");
+        printf("\r\033[%dA\033[6n", page.rows);
+        page.deadline = g_get_monotonic_time() + 3000000;
+    }
     fflush(stdout);
-    page.deadline = g_get_monotonic_time() + 3000000;
-    gtk_widget_set_size_request(host_window, page.cols*page.cw, page.rows*page.ch);
+    int width = page.cols*page.cw, height = page.rows*page.ch;
+    // Stay within the frame encoder's limits on very large HiDPI panes.
+    // Kitty scales the placement and pointer() uses the resulting allocation.
+    int scale = gtk_widget_get_scale_factor(host_window);
+    while ((gint64)width*height*scale*scale > 4096*4096 ||
+           MAX(width, height)*scale > 16384) {
+        width = MAX(1, width / 2);
+        height = MAX(1, height / 2);
+    }
+    gtk_widget_set_size_request(host_window, width, height);
+    page.dirty = TRUE;
 }
 
 static gboolean load_local(Tab *t) {
@@ -82,10 +113,15 @@ static gboolean load_local(Tab *t) {
 }
 
 static const char *buttons[] = {" Esc Shell ", " < ", " > ", " Reload "};
+static const char *button_label(guint i) {
+    static const char *compact[] = {"Esc", "<", ">", "R"};
+    return page.cols < 29 ? compact[i] : buttons[i];
+}
 
 static int button_at(int col) {
+    if (col < 0 || col >= page.cols - 1) return 0;
     for (guint i = 0; i < G_N_ELEMENTS(buttons); i++) {
-        int len = strlen(buttons[i]);
+        int len = strlen(button_label(i));
         if (col < len) return i + 1;
         if (col == len) return 0;
         col -= len + 1;
@@ -104,9 +140,10 @@ static void toolbar(Tab *t) {
     for (guint i = 0; i < G_N_ELEMENTS(buttons) && remaining > 0; i++) {
         gboolean hover = page.hover == (int)i + 1;
         if (hover) g_string_append(bar, "\033[7m");
-        g_string_append_printf(bar, "%.*s", remaining, buttons[i]);
+        const char *label_text = button_label(i);
+        g_string_append_printf(bar, "%.*s", remaining, label_text);
         if (hover) g_string_append(bar, "\033[27m");
-        remaining -= strlen(buttons[i]);
+        remaining -= strlen(label_text);
         if (remaining-- > 0) g_string_append_c(bar, '|');
     }
     if (remaining > 0) {
@@ -135,6 +172,8 @@ static void captured(GObject *source, GAsyncResult *res, gpointer data) {
     }
     page.failures = 0;
     if (!t || t->view != source || !page.top) goto done;
+    struct winsize size;
+    if (resized || ioctl(0, TIOCGWINSZ, &size) || size_changed(size)) goto done;
     int w = cairo_image_surface_get_width(surface), h = cairo_image_surface_get_height(surface);
     int stride = cairo_image_surface_get_stride(surface);
     cairo_surface_flush(surface);
@@ -168,19 +207,24 @@ static gboolean tick(gpointer data) {
     Tab *t = current_tab();
     if (!t || browser.quitting) return stop(NULL);
     struct winsize size;
-    if (ioctl(0, TIOCGWINSZ, &size) || size.ws_col < 2 || size.ws_row < 4 ||
-        !size.ws_xpixel || !size.ws_ypixel) { page.result = 1; return stop(NULL); }
-    if (size.ws_col > 4096 || size.ws_xpixel > 16384 || size.ws_ypixel > 16384 ||
-        (gsize)size.ws_xpixel*size.ws_ypixel > 4096*4096) {
-        page.result = 1;
-        return stop(NULL);
-    }
-    if (!page.busy && (page.cols != size.ws_col || page.rows != MIN(page.limit, size.ws_row-3) ||
-        page.cw != size.ws_xpixel/size.ws_col || page.ch != size.ws_ypixel/size.ws_row))
-        resize_page(size);
+    if (ioctl(0, TIOCGWINSZ, &size)) { page.result = 1; return stop(NULL); }
+    // A split can temporarily collapse while its divider is being dragged.
+    if (size.ws_col < 2 || size.ws_row < 2 || size.ws_col > 4096 ||
+        size.ws_xpixel < size.ws_col || size.ws_ypixel < size.ws_row)
+        return G_SOURCE_CONTINUE;
     gint64 now = g_get_monotonic_time();
-    if (!page.top && now > page.deadline) { page.result = 1; return stop(NULL); }
-    if (!page.top) return G_SOURCE_CONTINUE;
+    if (page.cols && !page.top) {
+        if (now > page.deadline) { page.result = 1; return stop(NULL); }
+        return G_SOURCE_CONTINUE;
+    }
+    if (resized || size_changed(size)) {
+        if (page.busy) return G_SOURCE_CONTINUE;
+        resized = 0;
+        resize_page(size);
+        if (page.top && !page.once) toolbar(t);
+        // Let GTK allocate the new WebKit viewport before requesting a frame.
+        return G_SOURCE_CONTINUE;
+    }
     if (!page.once) toolbar(t);
     if (t->load_error) { page.result = 1; return stop(NULL); }
     if (page.once && (view_loading(t) || !*uri(t))) return G_SOURCE_CONTINUE;
@@ -195,7 +239,7 @@ static gboolean tick(gpointer data) {
 }
 
 static void pointer(Tab *t, int code, int x, int y, gboolean release) {
-    if (!page.top || page.once) return;
+    if (!page.top || page.once || resized) return;
     x--;
     y -= 1 + (page.top-1)*page.ch;
     int width = page.cols*page.cw, height = page.rows*page.ch;
@@ -455,7 +499,8 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     }
     struct winsize size;
     if (!desktop && (!isatty(1) || tcgetattr(0, &page.saved) || ioctl(0, TIOCGWINSZ, &size) ||
-        size.ws_row < 4 || size.ws_col < 2 || !size.ws_xpixel || !size.ws_ypixel)) {
+        size.ws_row < 2 || size.ws_col < 2 || size.ws_xpixel < size.ws_col ||
+        size.ws_ypixel < size.ws_row)) {
         g_printerr("haxchafa --html needs an interactive Kitty-capable terminal with pixel size\n");
         return 2;
     }
@@ -508,6 +553,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         struct termios raw = page.saved;
         cfmakeraw(&raw);
         g_unix_signal_add(SIGINT, stop, NULL);
+        signal(SIGWINCH, window_changed);
         g_unix_signal_add(SIGHUP, stop, NULL);
         g_unix_signal_add(SIGTERM, stop, NULL);
         g_unix_fd_add(0, G_IO_IN|G_IO_HUP|G_IO_ERR, read_input, NULL);
