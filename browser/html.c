@@ -124,7 +124,7 @@ static gboolean load_local(Tab *t) {
     return TRUE;
 }
 
-enum { BACKGROUND = 1, BACK, FORWARD, RELOAD, SUSPEND, CLOSE, PROMPT };
+enum { BACKGROUND = 1, BACK, FORWARD, RELOAD, SUSPEND, CLOSE, PROMPT, DRAWER };
 
 static int tab_channel(void) {
     const char *value = g_getenv("HAXTERMINAL_TAB_FD");
@@ -179,7 +179,7 @@ static void toolbar(Tab *t) {
     g_autoptr(GString) bar = g_string_new(NULL);
     int remaining = page.cols - 1;
     if (page.command) {
-        g_autofree char *prompt = g_strdup_printf(":%s_  %sbg suspend back forward reload q",
+        g_autofree char *prompt = g_strdup_printf(":%s_  %sshell bg suspend back forward reload q",
             page.line, page.invalid ? "Unknown command | " : "");
         g_string_append_len(bar, prompt, MIN((int)strlen(prompt), remaining));
         remaining = 0;
@@ -550,6 +550,9 @@ static void perform(Tab *t, int action) {
     page.invalid = FALSE;
     page.line[0] = 0;
     switch (action) {
+    case DRAWER:
+        if (page.tab_fd >= 0 && !page.hidden) send(page.tab_fd, "D", 1, MSG_DONTWAIT);
+        break;
     case BACKGROUND: background(t, FALSE); break;
     case SUSPEND: background(t, TRUE); break;
     case BACK: view_back(t); break;
@@ -566,7 +569,7 @@ static void perform(Tab *t, int action) {
 
 static void command_key(Tab *t, gunichar c) {
     static const struct { const char *name; int action; } commands[] = {
-        {"bg", BACKGROUND}, {"background", BACKGROUND}, {"shell", BACKGROUND},
+        {"bg", BACKGROUND}, {"background", BACKGROUND}, {"shell", DRAWER},
         {"suspend", SUSPEND}, {"sus", SUSPEND}, {"back", BACK}, {"forward", FORWARD},
         {"reload", RELOAD}, {"q", CLOSE}, {"quit", CLOSE}, {"close", CLOSE}
     };

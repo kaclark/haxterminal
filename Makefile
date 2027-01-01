@@ -18,7 +18,10 @@ endif
 all: haxterminal
 HAXBROWSER ?= ../haxbrowser
 ifeq ($(OS),Darwin)
-BUNDLE := build/Haxterminal.app
+# Only the installed bundle should appear in Finder and Spotlight searches.
+BUNDLE := build/apps.noindex/Haxterminal.app
+MEDIA_APP := build/apps.noindex/MediaTest.app
+TOOLS_APP := $(BUNDLE)/Contents/Helpers/HaxTools.app
 APPLICATIONS_DIR ?= /Applications
 ifneq ($(wildcard $(HAXBROWSER)/src/browser.c),)
 QUARTZ_PC := $(wildcard $(HOME)/.local/opt/webkitgtk-quartz-*/lib/pkgconfig/webkit2gtk-4.1.pc)
@@ -59,7 +62,7 @@ all: app
 app: $(BUNDLE)/Contents/MacOS/haxterminal
 install-app: app
 	ditto $(BUNDLE) "$(DESTDIR)$(APPLICATIONS_DIR)/Haxterminal.app"
-	codesign --verify --strict "$(DESTDIR)$(APPLICATIONS_DIR)/Haxterminal.app"
+	codesign --verify --deep --strict "$(DESTDIR)$(APPLICATIONS_DIR)/Haxterminal.app"
 build/Haxterminal.icns: assets/haxterminal.svg
 	mkdir -p build/Haxterminal.iconset
 	set -e; for n in 16 32 128 256 512; do \
@@ -83,6 +86,14 @@ else
 	rm -f $(BUNDLE)/Contents/Frameworks/Haxbrowser.dylib $(@D)/haxchafa
 endif
 	install -m755 haxterminal $@
+	# Give agent-controlled windows a separate Launch Services identity.
+	mkdir -p $(TOOLS_APP)/Contents/MacOS
+	install -m755 haxterminal $(TOOLS_APP)/Contents/MacOS/haxterminal
+	install -m644 macos/Info.plist $(TOOLS_APP)/Contents/
+	plutil -replace CFBundleIdentifier -string com.github.kaclark.haxterminal.tools $(TOOLS_APP)/Contents/Info.plist
+	plutil -replace CFBundleName -string HaxTools $(TOOLS_APP)/Contents/Info.plist
+	ditto $(BUNDLE)/Contents/Resources $(TOOLS_APP)/Contents/Resources
+	codesign --force --sign - $(TOOLS_APP)
 	codesign --force --sign - $(BUNDLE)
 build/%.o: %.m
 	@mkdir -p $(@D)
@@ -93,17 +104,21 @@ build/tests/gui-main.o: src/main.c
 build/test-gui: $(filter-out build/src/main.o,$(APP)) build/tests/gui-main.o build/tests/gui.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 test-gui: app build/test-gui
-	codesign --verify --strict $(BUNDLE)
+	codesign --verify --deep --strict $(BUNDLE)
 	G_DEBUG=fatal-criticals ./build/test-gui
-build/MediaTest.app/Contents/MacOS/haxterminal: $(filter-out build/src/main.o,$(APP)) build/tests/gui-main.o build/tests/media.o $(BUNDLE)/Contents/MacOS/haxterminal
+	$(BUNDLE)/Contents/MacOS/haxterminal --session gui-test-$$$$ -c NONE -e /bin/sh -c \
+		'ps -p "$$PPID" -o comm= | grep -F "/HaxTools.app/Contents/MacOS/haxterminal"'
+$(MEDIA_APP)/Contents/MacOS/haxterminal: $(filter-out build/src/main.o,$(APP)) build/tests/gui-main.o build/tests/media.o $(BUNDLE)/Contents/MacOS/haxterminal
 	mkdir -p $(@D)
-	ditto $(BUNDLE) build/MediaTest.app
+	ditto $(BUNDLE) $(MEDIA_APP)
+	plutil -replace CFBundleIdentifier -string com.github.kaclark.haxterminal.media-test $(MEDIA_APP)/Contents/Info.plist
+	plutil -replace CFBundleName -string MediaTest $(MEDIA_APP)/Contents/Info.plist
 	$(CC) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
-	codesign --force --sign - build/MediaTest.app
+	codesign --force --sign - $(MEDIA_APP)
 .PHONY: test-chafa test-browser
-test-chafa: build/MediaTest.app/Contents/MacOS/haxterminal
+test-chafa: $(MEDIA_APP)/Contents/MacOS/haxterminal
 	$< chafa
-test-browser: build/MediaTest.app/Contents/MacOS/haxterminal
+test-browser: $(MEDIA_APP)/Contents/MacOS/haxterminal
 	@test -n "$(BROWSER_MODULE)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
 	@dir=$$(mktemp -d /tmp/hax-browser.XXXXXX); trap 'rm -rf "$$dir"' EXIT; \
 		XDG_CONFIG_HOME="$$dir" XDG_DATA_HOME="$$dir" XDG_CACHE_HOME="$$dir" XDG_RUNTIME_DIR="$$dir" $< browser
@@ -155,14 +170,14 @@ clean:
 
 ifeq ($(OS),Darwin)
 .PHONY: test-inline test-pwa test-sharing test-typography test-metal
-test-metal: build/MediaTest.app/Contents/MacOS/haxterminal
+test-metal: $(MEDIA_APP)/Contents/MacOS/haxterminal
 	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
 	$< metal
 	HAXCHAFA_STREAM=1 $< metal
 test-typography: app
 	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
 	python3 tests/typography.py $(BUNDLE)/Contents/MacOS/haxterminal
-test-inline: build/MediaTest.app/Contents/MacOS/haxterminal
+test-inline: $(MEDIA_APP)/Contents/MacOS/haxterminal
 	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
 	$< inline
 	python3 tests/inline.py $(BUNDLE)/Contents/MacOS/haxterminal

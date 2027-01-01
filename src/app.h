@@ -22,7 +22,7 @@ typedef struct {
     void *metal_view;
 #endif
     GPid pid;
-    bool held, selected, dragging;
+    bool held, selected, dragging, drawer;
     VTermPos anchor, end;
     double wheel;
     GHashTable *pressed;
@@ -53,6 +53,7 @@ void focus_pane(Pane *p);
 void update_title(Pane *p);
 void zoom(double delta);
 void cycle_pane(int direction);
+void toggle_drawer(Pane *p);
 
 bool pty_start(Pane *p, char **cmd);
 void pty_output(const char *s, size_t len, void *user);
@@ -73,6 +74,7 @@ bool metal_present(Pane *p, GtkWidget *widget, Image *im, int x, int y, int widt
 void metal_hide(Pane *p);
 void metal_free(Pane *p);
 bool macos_bundle(void);
+void macos_agent_window(char **argv);
 void macos_add_tools(void);
 void macos_setup(void);
 bool macos_key(GdkEventKey *event);

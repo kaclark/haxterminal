@@ -59,6 +59,7 @@ bool pane_action(Pane *p, guint key) {
     case GDK_KEY_t: new_pane(true, 0, NULL); break;
     case GDK_KEY_Return: new_pane(false, GTK_ORIENTATION_HORIZONTAL, NULL); break;
     case GDK_KEY_s: new_pane(false, GTK_ORIENTATION_VERTICAL, NULL); break;
+    case GDK_KEY_j: toggle_drawer(p); break;
     case GDK_KEY_w: close_pane(p); break;
     case GDK_KEY_Left: gtk_notebook_set_current_page(tabs, (i+n-1)%n); break;
     case GDK_KEY_Right: gtk_notebook_set_current_page(tabs, (i+1)%n); break;

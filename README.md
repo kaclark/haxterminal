@@ -11,12 +11,12 @@ With Xcode Command Line Tools and Homebrew installed, run
 ```sh
 brew install pkgconf gtk+3 libepoxy libpng json-glib librsvg
 make -j
-open build/Haxterminal.app
+open build/apps.noindex/Haxterminal.app
 ```
 
 Run `make install-app` to install or update **Haxterminal** in Finder’s Applications folder. For a per-user installation, run `make install-app APPLICATIONS_DIR="$HOME/Applications"`. The installed copy survives `make clean`.
 
-The app starts a login shell in your home directory. The bundle is signed locally and uses the Homebrew libraries on this Mac. Keep those dependencies installed. No XQuartz server is required.
+The app starts a login shell in your home directory. Visible `--session` and `--agent` windows run as HaxTools so opening Haxterminal in Finder keeps your shell separate from Hax8 and HaxCodex. The bundle is signed locally and uses the Homebrew libraries on this Mac. Keep those dependencies installed. No XQuartz server is required.
 
 Use `./haxterminal` to start in the current working directory or to run the CLI and MCP commands below.
 
@@ -88,6 +88,12 @@ haxchafa --html --print ./report.html
 The demo runs locally. Hover over a preset, drag the density slider or move over the canvas. Click the plot to hold it. Use `--print` to return after one viewport snapshot at page load. Apps that fetch data after load may need interactive mode.
 
 Inline pages and PWAs fill the pane down to a one-row toolbar. Resize the window or drag a split divider to reflow the live page. Use `--rows N` to cap the page height. The page shrinks to fit smaller panes and grows back up to that limit.
+
+### Run commands while watching a video
+
+Press **Ctrl+Shift+J** to open a five-row shell beneath the current tab. On macOS, **⌘J** or **Shell → Toggle Shell Drawer** also works. In an inline page, type `:shell` and press **Enter**. The video stays visible and keeps playing above the prompt.
+
+Press the shortcut again to hide the drawer and restore the previous pane's focus and space. Reopening it brings back the same shell, including any running commands. Use `exit` in the drawer to end that shell. Each terminal tab has its own drawer.
 
 ### Switch between an inline page and the shell
 

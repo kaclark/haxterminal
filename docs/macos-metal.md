@@ -24,9 +24,9 @@ Build the [browser module](../README.md#optional-haxbrowser-module) and install 
 
 ```sh
 make -j3 app
-export PATH="$PWD/build/Haxterminal.app/Contents/MacOS:$PWD/../haxbrowser:$PATH"
+export PATH="$PWD/build/apps.noindex/Haxterminal.app/Contents/MacOS:$PWD/../haxbrowser:$PATH"
 make test test-agent test-gui test-inline test-metal test-pwa test-sharing
-term=build/Haxterminal.app/Contents/MacOS/haxterminal
+term=build/apps.noindex/Haxterminal.app/Contents/MacOS/haxterminal
 python3 tests/frame_rate.py "$term" --metal
 python3 tests/frame_rate.py "$term" --software
 HAXCHAFA_STREAM=1 python3 tests/frame_rate.py "$term" --software

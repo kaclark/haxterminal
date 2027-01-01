@@ -30,6 +30,8 @@ void focus_pane(Pane *p) {
     Pane *old = app.active;
     app.active = p;
     if (app.headless) return;
+    if (p->drawer) gtk_widget_show(p->box);
+    else g_object_set_data(G_OBJECT(p->page), "main-focus", p);
     pty_resume(p);
     g_object_set_data(G_OBJECT(p->page), "focus", p);
     if (old && old != p) gtk_widget_queue_draw(old->box);
@@ -56,7 +58,7 @@ void cycle_pane(int direction) {
         it = direction > 0 ? it->next : it->prev;
         if (!it) it = direction > 0 ? app.panes : g_list_last(app.panes);
         Pane *p = it->data;
-        if (p->page == app.active->page) { focus_pane(p); return; }
+        if (p->page == app.active->page && gtk_widget_get_visible(p->box)) { focus_pane(p); return; }
     }
 }
 
@@ -97,7 +99,18 @@ void close_pane(Pane *p) {
     }
     GtkNotebook *tabs = GTK_NOTEBOOK(app.tabs);
     GtkWidget *parent = gtk_widget_get_parent(p->box);
-    if (GTK_IS_PANED(parent)) {
+    GObject *page = G_OBJECT(p->page);
+    if (p->drawer) {
+        g_object_set_data(page, "drawer", NULL);
+        gtk_widget_destroy(p->box);
+        if (g_object_get_data(page, "focus") == p) {
+            Pane *next = g_object_get_data(page, "main-focus");
+            g_object_set_data(page, "focus", next);
+            if (!app.active && gtk_notebook_get_nth_page(tabs, gtk_notebook_get_current_page(tabs)) == p->page)
+                focus_pane(next);
+            else update_title(next);
+        }
+    } else if (GTK_IS_PANED(parent)) {
         GtkWidget *other = is_second(parent, p->box) ? gtk_paned_get_child1(GTK_PANED(parent))
                                                       : gtk_paned_get_child2(GTK_PANED(parent));
         GtkWidget *grand = gtk_widget_get_parent(parent);
@@ -107,10 +120,12 @@ void close_pane(Pane *p) {
         gtk_widget_destroy(parent);
         pack(grand, other, second);
         g_object_unref(other);
-        if (g_object_get_data(G_OBJECT(p->page), "focus") == p) {
+        if (g_object_get_data(page, "main-focus") == p) {
             for (GList *it = app.panes; it; it = it->next) {
                 Pane *next = it->data;
-                if (next->page != p->page) continue;
+                if (next->page != p->page || next->drawer) continue;
+                g_object_set_data(page, "main-focus", next);
+                if (g_object_get_data(page, "focus") != p) break;
                 g_object_set_data(G_OBJECT(p->page), "focus", next);
                 if (!app.active && gtk_notebook_get_nth_page(tabs, gtk_notebook_get_current_page(tabs)) == p->page)
                     focus_pane(next);
@@ -119,6 +134,23 @@ void close_pane(Pane *p) {
             }
         }
     } else {
+        Pane *drawer = g_object_get_data(page, "drawer");
+        if (drawer) {
+            // Keep even a hidden shell alive when its last companion exits.
+            gtk_widget_destroy(p->box);
+            drawer->drawer = false;
+            g_object_set_data(page, "drawer", NULL);
+            g_object_set_data(page, "main-focus", drawer);
+            g_object_set_data(page, "focus", drawer);
+            gtk_widget_set_size_request(drawer->box, 36, 36);
+            gtk_box_set_child_packing(GTK_BOX(page), drawer->box, TRUE, TRUE, 0, GTK_PACK_START);
+            gtk_widget_show(drawer->box);
+            if (gtk_notebook_get_nth_page(tabs, gtk_notebook_get_current_page(tabs)) == p->page)
+                focus_pane(drawer);
+            else update_title(drawer);
+            release(p);
+            return;
+        }
         gtk_widget_destroy(p->page);
         gtk_notebook_set_show_tabs(tabs, gtk_notebook_get_n_pages(tabs) > 1);
     }
@@ -138,7 +170,13 @@ static void attach_widgets(Pane *p, bool tab, GtkOrientation orientation) {
             p->term.cw * p->term.cols + 2*app.cfg.padding,
             p->term.ch * p->term.rows + 2*app.cfg.padding);
     }
-    if (tab) {
+    if (p->drawer) {
+        p->page = app.active->page;
+        g_object_set_data(G_OBJECT(p->page), "drawer", p);
+        gtk_box_pack_end(GTK_BOX(p->page), p->box, FALSE, TRUE, 0);
+        gtk_widget_show_all(p->box);
+        gtk_widget_set_no_show_all(p->box, TRUE);
+    } else if (tab) {
         p->page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         pack(p->page, p->box, false);
         GtkWidget *label = gtk_label_new("haxterminal");
@@ -151,7 +189,8 @@ static void attach_widgets(Pane *p, bool tab, GtkOrientation orientation) {
         gtk_widget_show_all(p->page);
         gtk_notebook_set_current_page(tabs, i);
     } else {
-        GtkWidget *old = app.active->box;
+        Pane *main = g_object_get_data(G_OBJECT(app.active->page), "main-focus");
+        GtkWidget *old = main->box;
         p->page = app.active->page;
         GtkWidget *parent = gtk_widget_get_parent(old);
         bool second = is_second(parent, old);
@@ -169,8 +208,9 @@ static void attach_widgets(Pane *p, bool tab, GtkOrientation orientation) {
     }
 }
 
-Pane *new_pane(bool tab, GtkOrientation orientation, char **cmd) {
+static Pane *create_pane(bool tab, GtkOrientation orientation, char **cmd, bool drawer) {
     Pane *p = g_new0(Pane, 1);
+    p->drawer = drawer;
     p->fd = p->tab_fd = -1;
     p->id = ++app.next_id;
     p->held = app.hold && !app.panes;
@@ -185,6 +225,22 @@ Pane *new_pane(bool tab, GtkOrientation orientation, char **cmd) {
         return NULL;
     }
     return p;
+}
+
+Pane *new_pane(bool tab, GtkOrientation orientation, char **cmd) {
+    return create_pane(tab, orientation, cmd, false);
+}
+
+void toggle_drawer(Pane *p) {
+    if (!p || app.headless || p != app.active) return;
+    GObject *page = G_OBJECT(p->page);
+    Pane *drawer = g_object_get_data(page, "drawer");
+    if (!drawer) create_pane(false, GTK_ORIENTATION_VERTICAL, NULL, true);
+    else if (!gtk_widget_get_visible(drawer->box)) focus_pane(drawer);
+    else {
+        if (p == drawer) focus_pane(g_object_get_data(page, "main-focus"));
+        gtk_widget_hide(drawer->box);
+    }
 }
 
 static void shutdown_window(GtkWidget *widget, gpointer data) {
@@ -274,6 +330,9 @@ int main(int argc, char **argv) {
         else { g_printerr("Unknown option %s\n", arg); return 2; }
 #undef OPT
     }
+#ifdef __APPLE__
+    if (session && !app.headless) macos_agent_window(argv);
+#endif
     if (!config) {
         g_autofree char *own = g_build_filename(g_get_user_config_dir(), "haxterminal", "kitty.conf", NULL);
         g_autofree char *kitty = g_build_filename(g_get_user_config_dir(), "kitty", "kitty.conf", NULL);

@@ -1,13 +1,41 @@
 #include "app.h"
 #import <gdk/quartz/gdkquartz-cocoa-access.h>
+#include <unistd.h>
+
+// Finder reuses a running app by bundle ID, even if its only window is
+// minimized. Keep controlled windows separate from the user's login shell.
+// execv preserves the PID used by the agent to manage its companion.
+void macos_agent_window(char **argv) {
+    @autoreleasepool {
+        NSBundle *bundle = NSBundle.mainBundle;
+        if (![bundle.bundleIdentifier isEqualToString:@"com.github.kaclark.haxterminal"]) return;
+        NSString *exe = [bundle.bundlePath stringByAppendingPathComponent:
+            @"Contents/Helpers/HaxTools.app/Contents/MacOS/haxterminal"];
+        argv[0] = (char *)exe.fileSystemRepresentation;
+        execv(argv[0], argv);
+        perror("Starting HaxTools");
+        exit(1);
+    }
+}
+
+// HaxTools shares the signed browser module and command-line tools with
+// the enclosing terminal bundle.
+static NSBundle *terminal_bundle(void) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    if (![bundle.bundleIdentifier isEqualToString:@"com.github.kaclark.haxterminal.tools"])
+        return bundle;
+    NSURL *url = bundle.bundleURL;
+    for (int i = 0; i < 3; ++i) url = url.URLByDeletingLastPathComponent;
+    return [NSBundle bundleWithURL:url];
+}
 
 static NSString *module_path(void) {
     if (!macos_bundle()) {
         // The development CLI sits next to the build directory.
         NSString *dir = NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent;
-        return [dir stringByAppendingPathComponent:@"build/Haxterminal.app/Contents/Frameworks/Haxbrowser.dylib"];
+        return [dir stringByAppendingPathComponent:@"build/apps.noindex/Haxterminal.app/Contents/Frameworks/Haxbrowser.dylib"];
     }
-    return [NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"Haxbrowser.dylib"];
+    return [terminal_bundle().privateFrameworksPath stringByAppendingPathComponent:@"Haxbrowser.dylib"];
 }
 
 char *browser_module_path(void) {
@@ -22,10 +50,18 @@ bool macos_bundle(void) {
     }
 }
 
-@interface HaxMenu : NSObject
+@interface HaxMenu : NSObject <NSApplicationDelegate>
 @end
 
 @implementation HaxMenu
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible {
+    if (app.closing || !app.window) return NO;
+    NSWindow *window = gdk_quartz_window_get_nswindow(gtk_widget_get_window(app.window));
+    if (window.miniaturized) [window deminiaturize:sender];
+    [window makeKeyAndOrderFront:sender];
+    return NO;
+}
+
 + (void)toggleMetal:(NSMenuItem *)item {
     if (app.closing) return;
     app.metal = !app.metal;
@@ -59,7 +95,7 @@ static void action(NSMenu *menu, NSString *title, NSString *key, guint tag) {
 void macos_add_tools(void) {
     @autoreleasepool {
         if (!macos_bundle()) return;
-        NSString *dir = NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent;
+        NSString *dir = terminal_bundle().executablePath.stringByDeletingLastPathComponent;
         if (![NSFileManager.defaultManager isExecutableFileAtPath:[dir stringByAppendingPathComponent:@"haxchafa"]])
             return;
         const char *path = g_getenv("PATH");
@@ -70,6 +106,11 @@ void macos_add_tools(void) {
 
 void macos_setup(void) {
     @autoreleasepool {
+        static HaxMenu *delegate;
+        if (!NSApp.delegate) {
+            delegate = [HaxMenu new];
+            NSApp.delegate = delegate;
+        }
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSMenu *bar = [NSMenu new];
         NSMenu *main = submenu(bar, @"Haxterminal");
@@ -83,6 +124,7 @@ void macos_setup(void) {
             action(shell, @"Open Haxbrowser", @"b", GDK_KEY_b);
         action(shell, @"Split Right", @"d", GDK_KEY_Return);
         action(shell, @"Split Down", @"D", GDK_KEY_s);
+        action(shell, @"Toggle Shell Drawer", @"j", GDK_KEY_j);
         [shell addItem:NSMenuItem.separatorItem];
         action(shell, @"Close Pane", @"w", GDK_KEY_w);
 

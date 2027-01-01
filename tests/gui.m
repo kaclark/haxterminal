@@ -69,6 +69,34 @@ static gboolean exercise(gpointer data) {
         break;
     case 6:
         if (app.cfg.size != app.original_size - 1) return G_SOURCE_CONTINUE;
+        key(win, @"j", kVK_ANSI_J, cmd);
+        break;
+    case 7:
+        if (!p->drawer || p->term.rows != 5) return G_SOURCE_CONTINUE;
+        g_assert_cmpint(p->id, ==, 5);
+        g_assert_cmpint(tabs, ==, 1);
+        key(win, @"j", kVK_ANSI_J, cmd);
+        break;
+    case 8:
+        if (p->id != 3) return G_SOURCE_CONTINUE;
+        g_assert_false(gtk_widget_get_visible(((Pane *)g_list_last(app.panes)->data)->box));
+        key(win, @"j", kVK_ANSI_J, cmd);
+        break;
+    case 9:
+        if (p->id != 5 || !gtk_widget_get_visible(p->box)) return G_SOURCE_CONTINUE;
+        key(win, @"w", kVK_ANSI_W, cmd);
+        break;
+    case 10:
+        if (p->id != 3 || g_list_length(app.panes) != 3) return G_SOURCE_CONTINUE;
+        [win miniaturize:nil];
+        break;
+    case 11:
+        if (!win.miniaturized) return G_SOURCE_CONTINUE;
+        g_assert_true([NSApp.delegate respondsToSelector:@selector(applicationShouldHandleReopen:hasVisibleWindows:)]);
+        [NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:NO];
+        break;
+    case 12:
+        if (win.miniaturized || !win.visible) return G_SOURCE_CONTINUE;
         key(win, @"q", kVK_ANSI_Q, cmd);
         step++;
         return G_SOURCE_REMOVE;
@@ -84,7 +112,7 @@ int main(void) {
                     "printf '\\033[91mQuartz\\033[0m\\n'; exec /bin/cat", NULL};
     g_timeout_add(50, exercise, NULL);
     terminal_main(G_N_ELEMENTS(args)-1, args);
-    g_assert_cmpint(step, ==, 7);
-    g_print("Quartz drawing, keyboard input, panes, tabs and zoom passed\n");
+    g_assert_cmpint(step, ==, 13);
+    g_print("Quartz drawing, keyboard input, panes, tabs, zoom and reopen passed\n");
     return 0;
 }

@@ -437,6 +437,7 @@ void render_font(Pane *p) {
     p->term.ch = CLAMP(p->term.ch, 4, 512);
     reset_atlas(r);
     if (app.headless) return;
+    if (p->drawer) gtk_widget_set_size_request(p->box, 36, 5*p->term.ch + 2*app.cfg.padding);
     gtk_widget_queue_resize(p->box);
     gtk_widget_queue_draw(p->box);
 }

@@ -112,6 +112,8 @@ static gboolean tab_request(int fd, GIOCondition cond, gpointer data) {
     }
     char request[51];
     ssize_t n = recv(fd, request, sizeof request, MSG_DONTWAIT);
+    if (n == 1 && *request == 'D' && app.active == p && !p->background_title)
+        toggle_drawer(p);
     if (n < 2 || n > 49 || (*request != 'B' && *request != 'S')) return G_SOURCE_CONTINUE;
     request[n] = 0;
     const char *name = request + 1;

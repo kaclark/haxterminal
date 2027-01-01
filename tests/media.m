@@ -50,7 +50,9 @@ static gboolean chafa_test(gpointer data) {
 // The target is smaller than a cell. A cell-centre approximation misses it.
 static gboolean inline_test(gpointer data) {
     (void)data;
-    Pane *p = app.active;
+    static int full_rows;
+    static GPid shell_pid;
+    Pane *p = app.panes->data;
     Term *t = &p->term;
     Graphics *g = &t->graphics[0];
     if (++attempts > 130) g_error("Inline page timed out at step %d", step);
@@ -113,9 +115,31 @@ static gboolean inline_test(gpointer data) {
     }
     case 4:
         if (*(uint32_t *)(pixels + stride*110 + 310*4) != 0xff00ffaa) return G_SOURCE_CONTINUE;
-        key(@"c", kVK_ANSI_C, NSEventModifierFlagControl);
+        full_rows = t->rows;
+        pty_output(":shell\r", 7, p);
         break;
     case 5:
+        if (!app.active->drawer || app.active->term.rows != 5 || t->rows >= full_rows)
+            return G_SOURCE_CONTINUE;
+        g_assert_true(t->mouse && !p->background_title);
+        shell_pid = app.active->pid;
+        g_assert_cmpint(shell_pid, >, 0);
+        key(@"j", kVK_ANSI_J, NSEventModifierFlagCommand);
+        break;
+    case 6:
+        if (app.active != p || t->rows != full_rows) return G_SOURCE_CONTINUE;
+        pty_output(":shell\r", 7, p);
+        break;
+    case 7:
+        if (!app.active->drawer) return G_SOURCE_CONTINUE;
+        g_assert_cmpint(app.active->pid, ==, shell_pid);
+        key(@"w", kVK_ANSI_W, NSEventModifierFlagCommand);
+        break;
+    case 8:
+        if (app.active != p || t->rows != full_rows) return G_SOURCE_CONTINUE;
+        key(@"c", kVK_ANSI_C, NSEventModifierFlagControl);
+        break;
+    case 9:
         if (p->pid) return G_SOURCE_CONTINUE;
         g_assert_cmpint(p->status, ==, 0);
         g_assert_true(!t->mouse && t->cursor && !t->alt);

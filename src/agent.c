@@ -115,7 +115,7 @@ static cairo_surface_t *tab_snapshot(Pane *target, JsonObject *o) {
     json_object_set_array_member(o,"regions",regions);
     for (GList *it=app.panes; it; it=it->next) {
         Pane *p = it->data;
-        if (p->page != page) continue;
+        if (p->page != page || !gtk_widget_get_visible(p->box)) continue;
         int x, y;
         cairo_surface_t *part = render_snapshot(p);
         if (!part || !gtk_widget_translate_coordinates(p->box,page,0,0,&x,&y)) {
