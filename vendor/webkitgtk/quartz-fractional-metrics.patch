@@ -1,0 +1,14 @@
+--- a/Source/WebCore/platform/graphics/skia/FontRenderOptionsSkia.cpp
++++ b/Source/WebCore/platform/graphics/skia/FontRenderOptionsSkia.cpp
+@@ -116,4 +116,11 @@
+ bool FontRenderOptions::useSubpixelPositioning() const
+ {
++#if PLATFORM(QUARTZ)
++    // GTK 3's Xft defaults round advances before the Retina transform.
++    // Use linear advances on both display scales. Keep aliased text and
++    // deterministic layout tests on their original paths.
++    if (!m_isHintingDisabledForTesting && antialias() != SkFont::Edging::kAlias)
++        return true;
++#endif
+     // Subpixel positioning is not a system setting, it's set when device scale factor is >= 2.
+     // So, we only apply it when not following system settings to force subpixel position with

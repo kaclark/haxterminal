@@ -17,7 +17,11 @@ $(OBJ)/module.o: $(HOST)/module.c $(HOST)/api.h $(HOST)/build.mk $(OBJ)/host.sta
 		-DWEBKIT_HELPERS='"$(shell $(PKG_CONFIG) --variable=prefix webkit2gtk-4.1)/libexec/webkit2gtk-4.1"' -c $< -o $@
 $(OBJ)/html.o: $(HOST)/html.c $(HOST)/../src/frames.h $(HOST)/api.h $(HOST)/build.mk $(OBJ)/host.stamp
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -I$(OBJ) -Isrc $(shell $(PKG_CONFIG) --cflags $(CORE) $(GUI)) -c $< -o $@
-hosted: $(OBJ)/html.o $(addprefix $(OBJ)/,$(addsuffix .o,$(PLATFORM) platform actions pwa filters settings session library control protocol assets module))
+HOST_OBJECTS := $(OBJ)/html.o $(addprefix $(OBJ)/,$(addsuffix .o,$(PLATFORM) platform actions pwa filters settings session library control protocol assets module))
+ifeq ($(OS),Darwin)
+$(HOST_OBJECTS): $(OBJ)/quartz-prefix
+endif
+hosted: $(HOST_OBJECTS)
 ifeq ($(OS),Linux)
 	$(CC) -shared -Wl,-z,defs,-Bsymbolic-functions -o $(OBJ)/Haxbrowser.so $^ $(shell $(PKG_CONFIG) --libs $(CORE) $(GUI))
 else

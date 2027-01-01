@@ -24,6 +24,8 @@ Use `./haxterminal` to start in the current working directory or to run the CLI 
 
 The Mac build includes an interactive browser when it finds a local Haxbrowser GTK checkout at `../haxbrowser` and WebKitGTK 4.1 at `~/.local/opt/webkitgtk-quartz-*`. Install the browser's build dependencies, including `libsoup`, and build its Quartz version first. You can pass `HAXBROWSER=/path/to/haxbrowser QUARTZ_PREFIX=/path/to/engine` to make. Use `make clean` when switching variants and `make HAXBROWSER= install-app` for a terminal-only build.
 
+For the Mac build with fractional letter spacing, follow the [Quartz engine build and rollback instructions](vendor/webkitgtk/README.md). Use `make test-typography` to check font metrics, kerning and zoom in a live inline page.
+
 The module uses Haxbrowser's GTK interface, WebKit view and control server. The adapter in `browser` patches build copies of the GTK sources, tested with Haxbrowser revision `d438b5e`. Other revisions may require updating the patch. Keep the Quartz engine installed. This local WebKitGTK build lacks the Linux process sandbox, so use care when opening untrusted sites.
 
 With the module enabled, the first build also fetches the pinned Chafa 1.18.3 source release, verifies its SHA-256, and builds the local fork in `build/chafa-1.18.3`. For an offline build, put the release archive at `build/chafa-1.18.3.tar.xz` first. The app adds its own tools to the shell PATH. The fork is called `haxchafa` and leaves any existing `chafa` installation alone.

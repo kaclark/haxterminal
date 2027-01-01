@@ -20,8 +20,18 @@ ifeq ($(OS),Darwin)
 BUNDLE := build/Haxterminal.app
 APPLICATIONS_DIR ?= /Applications
 ifneq ($(wildcard $(HAXBROWSER)/src/browser.c),)
-ifneq ($(wildcard $(HOME)/.local/opt/webkitgtk-quartz-*/lib/pkgconfig/webkit2gtk-4.1.pc)$(QUARTZ_PREFIX),)
+QUARTZ_PC := $(wildcard $(HOME)/.local/opt/webkitgtk-quartz-*/lib/pkgconfig/webkit2gtk-4.1.pc)
+# Sort the installation names so a patched release follows its stock counterpart.
+QUARTZ_PREFIX ?= $(lastword $(sort $(patsubst %/lib/pkgconfig/webkit2gtk-4.1.pc,%,$(QUARTZ_PC))))
+ifneq ($(QUARTZ_PREFIX),)
+export QUARTZ_PREFIX
 BROWSER_MODULE := build/browser/Haxbrowser.dylib
+$(BROWSER_MODULE): build/browser/quartz-prefix
+.PHONY: check-quartz-prefix
+build/browser/quartz-prefix: check-quartz-prefix
+	@test -f "$(QUARTZ_PREFIX)/lib/pkgconfig/webkit2gtk-4.1.pc" || { echo "Missing WebKitGTK in $(QUARTZ_PREFIX)"; exit 1; }
+	@mkdir -p $(@D)
+	@printf '%s\n' "$(QUARTZ_PREFIX)" | cmp -s - $@ || printf '%s\n' "$(QUARTZ_PREFIX)" >$@
 endif
 endif
 else
@@ -143,7 +153,10 @@ clean:
 -include $(APP:.o=.d) build/tests/test.d
 
 ifeq ($(OS),Darwin)
-.PHONY: test-inline test-pwa test-sharing
+.PHONY: test-inline test-pwa test-sharing test-typography
+test-typography: app
+	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
+	python3 tests/typography.py $(BUNDLE)/Contents/MacOS/haxterminal
 test-inline: build/MediaTest.app/Contents/MacOS/haxterminal
 	@test -n "$(HAXCHAFA)" || { echo "Haxbrowser and Quartz WebKitGTK required"; exit 1; }
 	$< inline
