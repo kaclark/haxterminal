@@ -23,16 +23,22 @@ The installer stops if the selected release lacks a matching build for your OS a
 
 ### Termux on Android
 
-Run this in native Termux. The installer enables the X11 package repository with `--with-deps`, installs build dependencies, verifies a pinned GitHub source archive, then builds and tests Haxterminal before installing into `$PREFIX`.
+Run this in native Termux. The installer enables the X11 package repository with `--with-deps`, installs build dependencies, verifies pinned GitHub source archives, then stages Haxbrowser, Haxterminal with a linked browser tab and Hax8 before installing into `$PREFIX`.
 
 ```sh
 curl -fsSL https://gethax.piprocess.org/install.sh -o install.sh &&
-  sh install.sh --with-deps haxterminal
+  sh install.sh --with-deps suite
 ```
 
 For a window, start [Termux:X11](https://github.com/termux/termux-x11) and run `DISPLAY=:1 haxterminal` if the server uses display 1. For a session without a display, run `haxterminal --headless` and use `haxterminal ctl list` from another Termux shell.
 
-Termux builds include the terminal only. Desktop suite tags, Haxbrowser and Hax8 are unavailable through this install path. Run `sh install.sh --dry-run` to see the source revision and destination.
+With Codex signed in, run `hax8-desktop ~/project` for a trusted project. Hax8 can run commands and edit files without further approval. The Termux suite omits Haxchafa. Pass `haxterminal` or `haxbrowser` for just that app. Run `sh install.sh --dry-run` to see source revisions and the destination. Desktop release tags do not apply on Termux.
+
+To build from trusted local companion checkouts, pass their repository roots. The installer copies build inputs into temporary directories, including uncommitted changes.
+
+```sh
+HAXBROWSER_SRC="$HOME/haxbrowser" SCRIBE_SRC="$HOME/scribe" sh install.sh suite
+```
 
 To build the current checkout directly, run
 

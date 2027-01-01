@@ -9,7 +9,7 @@ usage() {
     cat <<'HELP'
 Usage: sh install.sh [--dry-run] [--tag suite-VERSION] [--with-deps] [suite|hax8|haxbrowser|haxterminal]
   suite (default) and hax8 install all three apps. Hax8 needs both companions.
-  Termux defaults to haxterminal only and builds from pinned source.
+  Termux builds pinned sources. HAXBROWSER_SRC and SCRIBE_SRC select trusted local trees.
   --dry-run    Resolve packages without downloading or installing them.
   --tag TAG    Pin a published suite release instead of latest.
   --with-deps  Install Ubuntu 24.04 runtime libraries or Termux build dependencies.
@@ -170,34 +170,118 @@ dependencies() {
     if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
 }
 
+# Copy only build inputs from explicitly selected, trusted checkouts.
+# Never build in the user's working tree or reuse its compiled objects.
+termux_source() {
+    repo=$1 revision=$2 digest=$3 checkout=$4
+    shift 4
+    printf '  %s source %s\n' "$repo" "${checkout:-$revision}"
+    if [ -n "$checkout" ]; then
+        for input in Makefile "$@"; do
+            [ -e "$checkout/$input" ] || die "Missing $checkout/$input"
+        done
+        if [ "$dry" = yes ]; then return; fi
+        mkdir "$work/$repo"
+        for input in Makefile "$@"; do cp -R "$checkout/$input" "$work/$repo/"; done
+    elif [ "$dry" != yes ]; then
+        base=https://codeload.github.com/kaclark/$repo/tar.gz
+        fetch "$revision"
+        actual=$(sha256sum "$work/$revision")
+        [ "${actual%% *}" = "$digest" ] || die "SHA-256 mismatch for $repo source"
+        tar -xzf "$work/$revision" -C "$work"
+        mv "$work/$repo-$revision" "$work/$repo"
+    fi
+}
+
 termux_install() {
-    revision=49ad4efaa3b5d6dfa6e1c8bcdca275eeb98e7c8b
-    digest=78b83537be4cce62fdf35494494997a1c0e00b7082344536787ebf12b16141f9
-    base=https://codeload.github.com/kaclark/haxterminal/tar.gz
-    printf 'Termux/%s • haxterminal source %s • %s\n' "$(uname -m)" "$revision" "$prefix"
+    printf 'Termux/%s • %s • %s\n' "$(uname -m)" "$apps" "$prefix"
+    packages="clang make pkg-config gtk3 json-glib tar"
+    modules="gtk+-3.0 json-glib-1.0"
+    files=
+    for app in $apps; do
+        files="$files share/applications/$app.desktop share/icons/hicolor/scalable/apps/$app.svg"
+        case "$app" in
+            haxbrowser)
+                termux_source haxbrowser 4abf79304d7a14514cc5438e29c3eaa0972330e2 \
+                    1e3653c8c11af2d70b2d803b834bf418614a2a7c03bd93753198e00c9e60c8b5 \
+                    "${HAXBROWSER_SRC:-}" src assets
+                packages="$packages glib libsecret libsqlite libsoup3 webkit2gtk-4.1"
+                modules="$modules sqlite3 libsecret-1 webkit2gtk-4.1"
+                files="$files bin/haxbrowser bin/haxctl bin/haxmcp" ;;
+            haxterminal)
+                termux_source haxterminal 49ad4efaa3b5d6dfa6e1c8bcdca275eeb98e7c8b \
+                    78b83537be4cce62fdf35494494997a1c0e00b7082344536787ebf12b16141f9 ""
+                packages="$packages libepoxy libpng zlib"
+                modules="$modules epoxy libpng zlib"
+                files="$files bin/haxterminal" ;;
+            hax8)
+                termux_source scribe 43b070924301be775217376ef871941e018cb97c \
+                    07b272d34ad5543e0fda7a37e1512e06a6f1fa7aca361fdfebe5f5707b15fa58 \
+                    "${SCRIBE_SRC:-}" hax8 linux
+                packages="$packages json-c xxd patch zenity termux-tools"
+                modules="$modules json-c"
+                files="$files lib/haxterminal/Haxbrowser.so bin/hax8 bin/hax8-desktop" ;;
+        esac
+    done
     if [ "$dry" = yes ]; then return; fi
     if [ "$with_deps" = yes ]; then
         pkg install -y x11-repo
-        pkg install -y clang make pkg-config gtk3 libepoxy libpng zlib json-glib tar
+        pkg install -y $packages
     fi
     command -v clang >/dev/null && command -v make >/dev/null &&
-        pkg-config --exists gtk+-3.0 epoxy libpng zlib json-glib-1.0 ||
-        die "Missing Termux build dependencies. Retry with --with-deps."
-    fetch "$revision"
-    actual=$(sha256sum "$work/$revision")
-    [ "${actual%% *}" = "$digest" ] || die "SHA-256 mismatch for Termux source"
-    tar -xzf "$work/$revision" -C "$work"
-    source_dir="$work/haxterminal-$revision"
-    make -s -C "$source_dir" -j2 CC=clang WITH_BROWSER=0 all test
-    make -s -C "$source_dir" CC=clang WITH_BROWSER=0 PREFIX="$prefix" DESTDIR="$work/stage" install
+        pkg-config --exists $modules || die "Missing Termux build dependencies. Retry with --with-deps."
     stage="$work/stage$prefix"
-    "$stage/bin/haxterminal" --help >/dev/null
-    desktop=share/applications/haxterminal.desktop
-    configure_launcher "$stage/$desktop"
-    for relative in bin/haxterminal "$desktop" share/icons/hicolor/scalable/apps/haxterminal.svg; do
-        put "$stage/$relative" "$prefix/$relative"
+    for app in $apps; do
+        set -- -s -j2 CC=clang PREFIX="$prefix" DESTDIR="$work/stage"
+        case "$app" in
+            haxbrowser)
+                make -C "$work/haxbrowser" "$@" install
+                "$stage/bin/haxbrowser" --version ;;
+            haxterminal)
+                make -C "$work/haxterminal" "$@" WITH_BROWSER=0 all test install
+                "$stage/bin/haxterminal" --help >/dev/null
+                configure_launcher "$stage/share/applications/haxterminal.desktop" ;;
+            hax8)
+                # The linked tab needs the loadable module, independent of Haxchafa.
+                make -C "$work/haxterminal" "$@" WITH_BROWSER=1 HAXBROWSER="$work/haxbrowser" build/browser/Haxbrowser.so
+                install -Dm755 "$work/haxterminal/build/browser/Haxbrowser.so" "$stage/lib/haxterminal/Haxbrowser.so"
+                make -B -C "$work/scribe" "$@" HAX8_PREFIX="$prefix" install-hax8
+                termux-fix-shebang "$stage/bin/hax8-desktop" ;;
+        esac
     done
-    printf 'Installed %s/bin/haxterminal. Use Termux:X11 for windows or --headless without a display.\n' "$prefix"
+    for relative in $files; do
+        path="$stage/$relative"
+        [ -f "$path" ] && [ -s "$path" ] && [ ! -L "$path" ] || die "Invalid file: $relative"
+        case "$relative" in bin/*) [ -x "$path" ] || die "Missing executable bit on $relative" ;; esac
+    done
+    for relative in $files; do put "$stage/$relative" "$prefix/$relative"; done
+}
+
+desktop_install() {
+    case "$(uname -m)" in
+        x86_64|amd64) arch=x86_64 ;;
+        aarch64|arm64) arch=arm64 ;;
+        *) die "Unsupported CPU $(uname -m)" ;;
+    esac
+    if [ "$os" = macos ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then
+        arch=arm64
+    fi
+    base=https://github.com/kaclark/haxterminal/releases
+    if [ "$tag" = latest ]; then base=$base/latest/download; else base=$base/download/$tag; fi
+    printf 'Hax Suite • %s/%s • %s\n' "$os" "$arch" "$tag"
+    fetch SHA256SUMS
+    for app in $apps; do resolve "$app"; done
+    if [ "$dry" = yes ]; then return; fi
+    if [ "$os" = macos ] && [ ! -w /Applications ]; then
+        die "This account needs write access to /Applications for Haxterminal and Haxbrowser."
+    fi
+    for app in $apps; do unpack "$app"; done
+    if [ "$with_deps" = yes ]; then dependencies; fi
+    for phase in check install; do
+        for app in $apps; do
+            if [ "$os" = macos ]; then mac_payload "$app" "$phase"; else linux_payload "$app" "$phase"; fi
+        done
+    done
 }
 
 main() {
@@ -226,7 +310,6 @@ main() {
                     os=termux
                     export TMPDIR=${TMPDIR:-${PREFIX:?Missing Termux PREFIX}/tmp}
                     prefix=${HAX_PREFIX:-${PREFIX:?Missing Termux PREFIX}}
-                    [ "${apps:-haxterminal}" = haxterminal ] || die "Termux supports only haxterminal"
                     [ "$tag" = latest ] || die "Termux source builds do not support --tag"
                     ;;
             esac ;;
@@ -238,32 +321,14 @@ main() {
     trap 'rm -rf "$work"' EXIT
     trap 'exit 1' INT TERM HUP
     backup="$HOME/.local/share/hax/backups.noindex/${work##*/}"
-    if [ "$os" = termux ]; then termux_install; return; fi
     apps=${apps:-"haxbrowser haxterminal hax8"}
-    case "$(uname -m)" in
-        x86_64|amd64) arch=x86_64 ;;
-        aarch64|arm64) arch=arm64 ;;
-        *) die "Unsupported CPU $(uname -m)" ;;
-    esac
-    if [ "$os" = macos ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then
-        arch=arm64
+    if [ "$os" = termux ]; then
+        termux_install
+        if [ "$dry" = yes ]; then return; fi
+    else
+        desktop_install
+        if [ "$dry" = yes ]; then return; fi
     fi
-    base=https://github.com/kaclark/haxterminal/releases
-    if [ "$tag" = latest ]; then base=$base/latest/download; else base=$base/download/$tag; fi
-    printf 'Hax Suite • %s/%s • %s\n' "$os" "$arch" "$tag"
-    fetch SHA256SUMS
-    for app in $apps; do resolve "$app"; done
-    if [ "$dry" = yes ]; then return; fi
-    if [ "$os" = macos ] && [ ! -w /Applications ]; then
-        die "This account needs write access to /Applications for Haxterminal and Haxbrowser."
-    fi
-    for app in $apps; do unpack "$app"; done
-    if [ "$with_deps" = yes ]; then dependencies; fi
-    for phase in check install; do
-        for app in $apps; do
-            if [ "$os" = macos ]; then mac_payload "$app" "$phase"; else linux_payload "$app" "$phase"; fi
-        done
-    done
     printf 'Installed %s. Commands are in %s/bin.\n' "$apps" "$prefix"
     case ":$PATH:" in *":$prefix/bin:"*) ;; *) printf 'Add %s/bin to your PATH.\n' "$prefix" ;; esac
     case "$apps" in *hax8*) echo 'Hax8 requires a signed-in Codex CLI. Open trusted projects only.' ;; esac

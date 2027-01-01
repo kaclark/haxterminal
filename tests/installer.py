@@ -63,8 +63,13 @@ cp "$ASSETS/${url##*/}" "$2"
     termux = dict(TERMUX_VERSION="0.118", PREFIX="/data/data/com.termux/files/usr", HOST_ARCH="aarch64")
     assert "Termux/aarch64" in check("--dry-run", "--with-deps", **termux)
     assert str(prefix) in check("--dry-run", "haxterminal", **termux)
-    for app in ("suite", "hax8", "haxbrowser"):
-        check("--dry-run", app, ok=False, **termux)
+    for app in ("suite", "hax8"):
+        result = check("--dry-run", app, **termux)
+        assert all(f"{repo} source" in result for repo in ("haxbrowser", "haxterminal", "scribe"))
+    for app in ("haxbrowser", "haxterminal"):
+        result = check("--dry-run", app, **termux)
+        assert result.count(" source ") == 1 and f"{app} source" in result
+    check("--dry-run", "suite", SCRIBE_SRC=str(root / "missing"), ok=False, **termux)
     check("--tag", "suite-test", ok=False, **termux)
     check(ok=False)  # Missing companion builds
     check("--dry-run", "haxterminal", HOST_ARCH="i686", ok=False)
