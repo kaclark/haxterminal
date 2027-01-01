@@ -1,0 +1,26 @@
+#!/bin/sh
+# Keep the experimental decoders local to this playback session.
+set -eu
+bin=$(dirname "$(readlink -f "$0")")
+plugins="$bin/../lib/haxterminal"
+hardware=yes
+if [ "${1:-}" = --software ]; then hardware=no; shift; fi
+case "${1:-}" in
+    --html|--app)
+        path=${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH:-}}
+        export GST_PLUGIN_PATH_1_0="$plugins/gstreamer${path:+:$path}"
+        export GST_TRACERS="haxbuffer${GST_TRACERS:+;$GST_TRACERS}"
+        rank=0
+        if [ "$hardware" = yes ]; then rank=350; fi
+        export GST_PLUGIN_FEATURE_RANK="${GST_PLUGIN_FEATURE_RANK:+$GST_PLUGIN_FEATURE_RANK,}haxmediacodec:$rank"
+        exec haxchafa "$@" ;;
+    ""|--help|-h)
+        echo 'Usage: haxvideo [--software] [mpv options] FILE|URL'
+        echo '       haxvideo [--software] --html URL|FILE|--demo'
+        echo '       haxvideo [--software] --app KEYWORD [PATH|URL]'
+        exit 0 ;;
+esac
+if [ "$hardware" = yes ]; then
+    set -- --script="$plugins/mpv-binder.so" "$@"
+fi
+exec mpv --vo=kitty --vo-kitty-use-shm=no --hwdec=no "$@"

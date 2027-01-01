@@ -5,7 +5,8 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=gnu11 -Wall -Wextra -MMD -MP
 LDLIBS += $(shell pkg-config --libs $(PKGS)) -lm
 # Android provides forkpty in libc.
-ifeq ($(findstring android,$(shell $(CC) -dumpmachine)),)
+ANDROID_TARGET := $(findstring android,$(shell $(CC) -dumpmachine))
+ifeq ($(ANDROID_TARGET),)
 LDLIBS += -lutil
 endif
 PREFIX ?= /usr/local
@@ -203,4 +204,8 @@ test-sharing: app
 	python3 tests/sharing.py $(BUNDLE)/Contents/MacOS/haxterminal
 	$(MAKE) -C "$(HAXBROWSER)" OBJ="$(CURDIR)/build/browser" "$(CURDIR)/build/browser/test-keychain"
 	./build/browser/test-keychain
+endif
+
+ifneq ($(ANDROID_TARGET),)
+include termux/video.mk
 endif

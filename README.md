@@ -62,6 +62,29 @@ make test
 
 For additional checks, install `python xorg-server-xvfb xdotool` with `pkg` and run `make test-agent test-gui`.
 
+#### Experimental Android hardware video decoding
+
+After installing the suite, run these commands from the repository root in Termux to add `haxvideo`. This optional tool is newer than the 2027.01.01 release.
+
+```sh
+pkg install clang make pkg-config mpv ffmpeg gst-plugins-base gst-plugins-good gst-plugins-bad
+make install-termux-video
+haxterminal --software -e haxvideo movie.mp4
+```
+
+On the tested Pixel 6a, the Cairo terminal renderer played video reliably while the llvmpipe OpenGL renderer sometimes stalled. The `--software` flag on **Haxterminal** selects Cairo. Android MediaCodec still decodes the video. To use the current window, press Ctrl+Shift+G to switch renderers if needed, then run one of these commands.
+
+```sh
+haxvideo movie.mp4
+haxvideo --html https://example.org/
+haxvideo --app reader
+haxvideo --software movie.mp4
+```
+
+The launcher requests mpv's `mediacodec-copy` decoder with Kitty output for files. For inline HTML and web apps it enables a private GStreamer decoder for H.264, VP8 and VP9 profile 0 and redirects WebKit's temporary video files into Termux storage. The decoder copies frames into CPU memory for display. Large terminal windows can still limit playback speed. Device and codec support vary. Use `haxvideo --software` before the file or `--html` to disable the experimental decoder while retaining the temporary file fix. Other mpv and browser sessions are unaffected.
+
+Run `make test-termux-video` with a working X display, Python, Pillow, Haxchafa and `haxctl` available. The test verifies mpv hardware selection, software playback, inline video pixels and shared frames.
+
 ### macOS
 
 With Xcode Command Line Tools and Homebrew installed, run

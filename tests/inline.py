@@ -10,6 +10,7 @@ import threading
 import time
 
 binary = str(Path(sys.argv[1]).resolve())
+termux_video = "--termux-video" in sys.argv
 html = Path(__file__).with_suffix(".html").read_text()
 
 
@@ -58,7 +59,8 @@ def screenshot():
 
 
 def run_page(target):
-    ctl("run", f"haxchafa --html --rows 12 --agent inline {target}")
+    player = "haxvideo" if termux_video else "haxchafa"
+    ctl("run", f"{player} --html --rows 12 --agent inline {target}")
     ctl("wait", "Agent on", 12000)
     web("wait", text="Ready", timeout=12000)
     state = ctl("status")
@@ -116,7 +118,7 @@ with tempfile.TemporaryDirectory(dir=None if sys.platform == "android" else "/tm
         assert web("tabs")["tabs"][0]["url"].startswith("http://127.0.0.1:")
         ctl("click", 3, state["cursor_row"])
         until(lambda: not ctl("status")["mouse"])
-        if sys.platform.startswith("linux"):
+        if sys.platform.startswith("linux") or termux_video:
             from PIL import Image
             subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
                             "color=red:size=160x90:rate=10:duration=4", "-vf",
