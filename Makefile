@@ -135,8 +135,8 @@ build/bin/haxchafa: $(HAXCHAFA)
 	install -D -m755 $< $@
 build/share/haxterminal/signal.html: assets/signal.html
 	install -D -m644 $< $@
-.PHONY: test-browser test-chafa test-inline test-pwa test-sharing
-test-browser test-inline test-pwa test-sharing: all
+.PHONY: test-browser test-chafa test-inline test-pwa test-sharing test-typography
+test-browser test-inline test-pwa test-sharing test-typography: all
 	PATH="$(CURDIR)/build/bin:$(abspath $(HAXBROWSER)):$$PATH" python3 tests/$(@:test-%=%).py ./haxterminal
 test-chafa: all
 	PATH="$(CURDIR)/build/bin:$$PATH" python3 tests/media.py ./haxterminal
@@ -156,6 +156,13 @@ $(VT): CFLAGS += -Wno-unused-parameter -Wno-implicit-fallthrough -Wno-sign-compa
 build/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+ifeq ($(OS),Linux)
+.PHONY: install-desktop
+install: install-desktop
+install-desktop: assets/haxterminal.desktop assets/haxterminal.svg
+	install -D -m644 assets/haxterminal.svg "$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/haxterminal.svg"
+	install -D -m644 assets/haxterminal.desktop "$(DESTDIR)$(PREFIX)/share/applications/haxterminal.desktop"
+endif
 install: haxterminal $(WEB_FILES)
 	install -d "$(DESTDIR)$(PREFIX)/bin"
 	install -m755 haxterminal "$(DESTDIR)$(PREFIX)/bin/haxterminal"

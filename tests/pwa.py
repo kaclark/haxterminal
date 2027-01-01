@@ -12,8 +12,20 @@ import threading
 import time
 
 
+stylesheet_requested = threading.Event()
+release_stylesheet = threading.Event()
+
+
 class Site(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/reader/late.css":
+            stylesheet_requested.set()
+            release_stylesheet.wait(8)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css")
+            self.end_headers()
+            self.wfile.write(b"html { background: #184968 }")
+            return
         if self.path == "/reader/video.webm":
             clip = (tmp/"video.webm").read_bytes()
             self.send_response(200)
@@ -26,7 +38,10 @@ class Site(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
-        if self.path == "/reader/embed":
+        if self.path == "/reader/late":
+            self.wfile.write(b"""<title>Starting</title><link rel=stylesheet href="late.css">
+              <script>document.title='Ready'</script><p>Late layout</p>""")
+        elif self.path == "/reader/embed":
             self.wfile.write(b"""<style>body{margin:0}button{width:150px;height:50px}</style>
               <button onclick="movie.play()">Embedded player</button>
               <video id="movie" muted playsinline src="video.webm"></video>
@@ -107,6 +122,34 @@ def leave():
     raise AssertionError("Did not return to shell")
 
 
+def test_first_paint():
+    from PIL import Image
+
+    def center():
+        ctl("screenshot", str(tmp/"startup.png"))
+        with Image.open(tmp/"startup.png") as shot:
+            return shot.convert("RGB").getpixel((shot.width//2, shot.height//2))
+
+    # Hold the first stylesheet until the terminal has had time to draw
+    # WebKit's initial empty surface. Do not resize to force another layout.
+    ctl("run", "clear && haxchafa --app reader --agent pwatest /reader/late")
+    try:
+        assert stylesheet_requested.wait(12)
+        time.sleep(.3)
+        assert center() != (255, 255, 255)
+    finally:
+        release_stylesheet.set()
+    web("wait", text="Late layout")
+    for _ in range(40):
+        if center() == (24, 73, 104):
+            break
+        time.sleep(.05)
+    else:
+        raise AssertionError("The DOM loaded but the terminal did not paint the page")
+    leave()
+    print("PWA first paint after delayed stylesheet passed")
+
+
 def test_grid():
     folder = tmp/"haxbrowser/grid/webapps"
     folder.mkdir(parents=True)
@@ -132,12 +175,37 @@ def test_grid():
         ctl("wait", "grid-ok", "6000")
         state = ctl("status")
         assert state["image_frames"] == before+rows and not state["mouse"]
+        if sys.platform.startswith("linux") and cols == 80 and not mode:
+            from PIL import Image
+            ctl("screenshot", str(tmp/"grid.png"))
+            with Image.open(tmp/"grid.png") as shot:
+                grid = shot.convert("RGB")
+            # Four 20-cell columns. The first tile has the green PNG and
+            # the two fallback initials must leave the gutter untouched.
+            cw, ch = state["cell_width"], state["cell_height"]
+            pad = state["padding"]
+            assert grid.getpixel((pad+10*cw, pad+2*ch)) == (40, 187, 138)
+            background = grid.getpixel((pad, pad))
+            for col in (30, 50):
+                assert grid.getpixel((pad+col*cw, pad+2*ch)) != background
+            assert all(grid.getpixel((pad+40*cw, pad+y)) == background for y in range(4*ch))
         labels = ctl("read")["text"]
         assert all(word in labels for word in ("daily", "mix", "read"))
         for name in ("Amber News", "Music Box", "MyReader"):
             assert (name in labels) == (mode == "--plain")
     ctl("resize", "80", "24")
-    print("PWA logo grid, width, text labels and plain output passed")
+    # tmux retains colored symbols in its pane grid even with passthrough off.
+    before = ctl("status")["image_frames"]
+    for flag in ("", "--plain"):
+        ctl("run", rf"printf '\033[2J\033[H'; TERM_PROGRAM=tmux TMUX=test LC_ALL=C.UTF-8 "
+                   rf"haxchafa --apps --profile grid {flag} && printf 'mux-%s\n' ok")
+        ctl("wait", "mux-ok", "6000")
+        text = ctl("read")["text"]
+        assert all(word in text for word in ("daily", "mix", "read"))
+        assert ("Amber News" in text) == bool(flag)
+        assert any('\u2580' <= char <= '\u259f' for char in text) == (not flag)
+        assert ctl("status")["image_frames"] == before
+    print("PWA logo grid, tmux symbols, width, text labels and plain output passed")
 
 
 def test_tabs():
@@ -157,7 +225,6 @@ def test_tabs():
         panes = ctl("list")["panes"]
         assert len(panes) == 2 and panes[0]["background"] == label, panes
         assert panes[1]["active"] and panes[0]["mouse"]
-        return panes[0]["image_frames"]
 
     def resume():
         ctl("--pane", "1", "focus")
@@ -170,7 +237,7 @@ def test_tabs():
     until(lambda: (tmp/"run/haxterminal/default.sock").exists())
     ctl("run", "haxchafa --app reader --agent pwatest /reader/player")
     ctl("wait", "PWA reader", "10000")
-    web("wait", text="Play")
+    web("wait", text="Play", timeout=12000)
     check_viewport()
     ctl("click", str(210 // ctl("status")["cell_width"]), "1")
     ctl("send", "edit")
@@ -181,8 +248,35 @@ def test_tabs():
     until(lambda: clock()[1] > .3)
     ctl("click", "4", str(85 // ctl("status")["cell_height"]))
     web("wait", text="embed playing")
+    if sys.platform.startswith("linux"):
+        initial = ctl("status")["renderer"]
+        for switched in (True, False):
+            before = clock()[1]
+            ctl("send", ":renderer\r")
+            until(lambda: (ctl("status")["renderer"] != initial) == switched)
+            until(lambda: clock()[1] > before + .2)
+        full_rows = ctl("status")["rows"]
+        ctl("send", ":shell\r")
+        until(lambda: ctl("status").get("drawer") == "open" and ctl("status")["rows"] == 5)
+        until(lambda: ctl("--pane", "1", "status")["rows"] < full_rows)
+        page = ctl("--pane", "1", "status")
+        assert page["mouse"] and "background" not in page
+        before = clock()[1]
+        ctl("run", "printf 'drawer-%s\\n' ready")
+        ctl("wait", "drawer-ready", "2000")
+        until(lambda: clock()[1] > before + .3)
+        until(lambda: ctl("--pane", "1", "status")["drawn_frames"] > page["drawn_frames"])
+        ctl("run", "exit")
+        until(lambda: ctl("status")["mouse"] and ctl("status")["rows"] == full_rows)
+        check_viewport()
+        print("Shell drawer, live playback and viewport restoration passed")
     ctl("click", "5", str(ctl("status")["cursor_row"]))
-    frames = check_hidden("reader")
+    check_hidden("reader")
+    # The tab socket may deliver the switch before the PTY drains its
+    # last visible frame. Sample the frame counter after a media update.
+    start = clock()[1]
+    until(lambda: clock()[1] > start+.2)
+    frames = ctl("--pane", "1", "status")["image_frames"]
     start = clock()[1]
     until(lambda: clock()[1] > start+.5)
     assert ctl("--pane", "1", "status")["image_frames"] == frames
@@ -237,6 +331,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
                 break
             time.sleep(.02)
         test_grid()
+        if sys.platform.startswith("linux"):
+            test_first_paint()
         launch("/reader/login")
         ctl("send", "demo")
         # Rapid changes should preserve the running page, form and focus.

@@ -56,6 +56,9 @@ bool pane_action(Pane *p, guint key) {
     switch (key) {
     case GDK_KEY_c: copy(p, GDK_SELECTION_CLIPBOARD); break;
     case GDK_KEY_v: paste(p, GDK_SELECTION_CLIPBOARD); break;
+#ifdef __linux__
+    case GDK_KEY_g: toggle_renderer(); break;
+#endif
     case GDK_KEY_t: new_pane(true, 0, NULL); break;
     case GDK_KEY_Return: new_pane(false, GTK_ORIENTATION_HORIZONTAL, NULL); break;
     case GDK_KEY_s: new_pane(false, GTK_ORIENTATION_VERTICAL, NULL); break;
@@ -253,6 +256,9 @@ static gboolean wheel(GtkWidget *widget, GdkEventScroll *e, Pane *p) {
 }
 
 static gboolean focus(GtkWidget *widget, GdkEventFocus *e, Pane *p) {
+#ifdef __linux__
+    if (p->term.mouse) pty_report_focus(p, e->in);
+#endif
     if (e->in) {
         gtk_im_context_set_client_window(p->im, gtk_widget_get_window(widget));
         gtk_im_context_focus_in(p->im);

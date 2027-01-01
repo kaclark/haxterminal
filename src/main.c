@@ -366,7 +366,15 @@ int main(int argc, char **argv) {
 #endif
     if (dir && chdir(dir)) { perror(dir); return 2; }
     app.original_size = app.cfg.size;
-    g_set_prgname("haxterminal");
+#ifdef __linux__
+    // GTK uses the program name for the Wayland app ID and X11 WM_CLASS.
+    // Keep controlled windows out of the regular desktop launcher's group.
+    if (session && !app.headless) {
+        g_set_prgname("haxtools");
+        g_set_application_name("HaxTools");
+    } else
+#endif
+        g_set_prgname("haxterminal");
 #ifdef GDK_WINDOWING_QUARTZ
     // GTK 3 Quartz can create a GL context without ever drawing the GL area.
     app.metal = app.metal && !app.software && !app.headless;

@@ -49,6 +49,8 @@ Use `haxmcp --profile report` for MCP. Choose an unused profile name. **F8** pau
 
 In a graphical Haxterminal with the [inline tab controls](../README.md#switch-between-an-inline-page-and-the-shell), **Esc** backgrounds the page and **Ctrl+Z** suspends playback. Both switch the active pane to a shell. The original pane has a `background` label in `list` and `status` until focused. Use `haxterminal ctl --pane ID focus` to return. These actions leave agent access unchanged. In a headless session the **Esc Shell** action still exits.
 
+Use `:shell` in the inline command line to toggle the tab’s shell drawer. Its pane stays in `list` with `drawer` set to `open` or `hidden`. A hidden drawer is omitted from `screenshot-tab`. You can still read it by pane ID or use `focus` to reopen it.
+
 ## Connect an MCP host
 
 Use an absolute path to the built or installed executable. For a host that accepts `mcpServers`, a dedicated shell can be configured as follows.

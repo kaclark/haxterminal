@@ -19,4 +19,4 @@ test -S "$XDG_RUNTIME_DIR/wayland-test" || { cat "$XDG_RUNTIME_DIR/weston.log"; 
 # The tests give each browser profile its own runtime directory.
 export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/wayland-test" GDK_BACKEND=wayland
 unset DISPLAY
-make WITH_BROWSER=1 test-browser test-inline test-pwa test-sharing
+make WITH_BROWSER=1 test-browser test-inline test-typography test-pwa test-sharing

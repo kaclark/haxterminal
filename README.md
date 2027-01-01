@@ -41,6 +41,8 @@ docker build --build-context haxbrowser=../haxbrowser -f linux/Dockerfile -t hax
 docker run --rm --init haxterminal-linux
 ```
 
+Linux starts with OpenGL when available. Press **Ctrl+Shift+G** in a terminal pane to switch the whole window between OpenGL and Cairo without restarting the shell or reloading a page. In an inline app, type `:renderer` and press Enter, or click the current **OpenGL** or **Cairo** label on a wide toolbar. Use `--software` to start in Cairo. New windows use their own settings.
+
 For the terminal alone on Ubuntu or Debian, run
 
 ```sh
@@ -60,7 +62,7 @@ The default command is your shell. You can pass an executable and its arguments 
 ./haxterminal --help
 ```
 
-For a per-user Linux installation, run `make install PREFIX="$HOME/.local"`. Include `WITH_BROWSER=1` to install the web tools too. The binary is installed as `haxterminal`. Existing kitty files are left in place.
+For a per-user Linux installation, run `make install PREFIX="$HOME/.local"`. Include `WITH_BROWSER=1` to install the web tools too. Search for **Haxterminal** in Activities or run `haxterminal` in a shell. The launcher uses the desktop session’s PATH, so include `$HOME/.local/bin` there. Existing kitty files are left in place.
 
 ## Images and video
 
@@ -123,7 +125,7 @@ To share a live page with an agent, see [inline controls](docs/agent.md#inline-h
 
 ## Installed web apps in a terminal
 
-Run `haxchafa --apps` to print a grid of installed Haxbrowser apps in the current pane. Each logo has a blue launch keyword underneath. Missing icons use the app’s initial. The command returns to the shell immediately. Rerun it after resizing to fit the new width. Use `--apps --plain` for a text list with full app names. Pipes, redirected output and terminals without supported graphics use text automatically.
+Run `haxchafa --apps` to print a grid of installed Haxbrowser apps in the current pane. Each logo has a blue launch keyword underneath. Direct Haxterminal and Kitty sessions show full-resolution images. Inside UTF-8 tmux panes, Chafa draws colored symbols so the logos survive pane switches without passthrough. Missing icons use the app’s initial. Rerun it after resizing to fit the new width. Use `--apps --plain` for a text list with full app names. Pipes, redirected output and terminals without supported graphics use text automatically.
 
 On macOS, standalone Haxbrowser, the embedded browser and haxchafa use the `quartz` app catalog by default. Installs, updates and removals in either browser affect the same list and Finder launchers. Rerun `haxchafa --apps` or reopen `:apps` to see changes. The embedded browser keeps its own cookies, passwords and agent permissions.
 
@@ -257,9 +259,11 @@ These settings and `color0` through `color15` are supported. Cursor shapes are `
 
 `make test-inline` uses a three-pixel target in a Quartz pane to check CSS hover and clicks. A separate PTY test checks a local file, a loopback web app, keyboard input, paste, scroll, resize, snapshots and prompt restoration. It needs the same browser dependencies and `haxctl`.
 
+`make WITH_BROWSER=1 test-typography` on Linux checks fractional letter spacing, kerning, resizing and zoom in an inline page. It uses the installed WebKitGTK and local font fallbacks.
+
 `make test-metal` on macOS checks the Metal layer, live renderer switching, resizing and input with shared frames and the Kitty stream.
 
-`make test-pwa` uses a temporary app registration and a loopback login form to verify app identity, deep links, scope validation, login and cookie persistence across launches. It needs FFmpeg with libvpx for background playback, suspend and resume tests.
+`make test-pwa` checks the app grid at several pane widths and verifies plain text output. It uses temporary app registrations and a loopback login form to verify app identity, deep links, scope validation, login and cookie persistence across launches. It needs FFmpeg with libvpx for background playback, suspend and resume tests. Linux also uses Pillow to check logo and fallback pixels.
 
 `make test-sharing` checks both storage modes and lock conflicts with disposable profiles. It requires `haxbrowser` on PATH. On macOS it also runs the sibling project’s disposable Keychain tests.
 

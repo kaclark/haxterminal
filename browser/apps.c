@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A printed catalog, with one transparent Kitty image per row. The labels
+// Each row uses a Kitty image or colored Chafa symbols in tmux. The labels
 // remain terminal text for copying, scrollback and agent access.
 #define _GNU_SOURCE
 #include "browser.h"
@@ -32,6 +32,9 @@ static void logo(cairo_t *cr, JsonObject *info, int x, int y, int size) {
 
     cairo_save(cr);
     cairo_translate(cr, x, y);
+    // The previous initial can leave a current point. Cairo saves the
+    // graphics state without saving the path, so start each clip fresh.
+    cairo_new_path(cr);
     double r = size * .22;
     cairo_arc(cr, size-r, r, r, -G_PI_2, 0);
     cairo_arc(cr, size-r, size-r, r, 0, G_PI_2);
@@ -66,15 +69,15 @@ static void logo(cairo_t *cr, JsonObject *info, int x, int y, int size) {
 enum { ICON_ROWS = 4, MAX_COLUMNS = 12 };
 
 static GString *logo_row(JsonArray *apps, guint start, int count, int pitch,
-                         int cw, int ch, FrameEncoder encode_frame) {
+                         int cw, int ch, int rows, FrameEncoder encode_frame) {
     // Render at double resolution for Retina. Bound the allocation at high zoom.
-    int cols = pitch * count, width = cols*cw, height = ICON_ROWS*ch;
+    int cols = pitch * count, width = cols*cw, height = rows*ch;
     int scale = width <= 8192 && (gint64)width*height <= 2048*2048 ? 2 : 1;
     if (width > 16384 || (gint64)width*height > 4096*4096) return NULL;
     width *= scale;
     height *= scale;
     int tile = pitch*cw*scale;
-    int size = MIN(3*ch*scale, tile*3/4);
+    int size = MIN((rows-1)*ch*scale, tile*3/4);
     cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
     cairo_t *cr = cairo_create(surface);
     for (int i = 0; i < count; i++)
@@ -84,7 +87,7 @@ static GString *logo_row(JsonArray *apps, guint start, int count, int pitch,
     cairo_surface_flush(surface);
     GString *out = cairo_surface_status(surface) ? NULL :
         encode_frame(cairo_image_surface_get_data(surface), width, height,
-               cairo_image_surface_get_stride(surface), cols, ICON_ROWS, g_random_int_range(1, 1<<24));
+               cairo_image_surface_get_stride(surface), cols, rows, g_random_int_range(1, 1<<24));
     cairo_surface_destroy(surface);
     return out;
 }
@@ -109,17 +112,19 @@ static void keywords(JsonArray *apps, guint start, int count, int pitch) {
     } while (more);
 }
 
-void print_apps(JsonObject *catalog, FrameEncoder encode_frame) {
+void print_apps(JsonObject *catalog, FrameEncoder encode_frame, FrameEncoder encode_symbols) {
     JsonArray *apps = json_object_get_array_member(catalog, "apps");
     guint total = json_array_get_length(apps);
     if (!total) { g_print("No installed web apps in this profile.\n"); return; }
 
     struct winsize size;
-    int columns = 0, pitch = 0;
-    if (encode_frame && isatty(1) && !g_getenv("TMUX") && !g_getenv("STY") &&
-        (g_strcmp0(g_getenv("TERM_PROGRAM"), "haxterminal") == 0 || g_getenv("KITTY_WINDOW_ID")) &&
+    int columns = 0, pitch = 0, rows = ICON_ROWS;
+    gboolean tmux = g_getenv("TMUX") != NULL;
+    gboolean kitty = !g_strcmp0(g_getenv("TERM_PROGRAM"), "haxterminal") || g_getenv("KITTY_WINDOW_ID");
+    if (encode_frame && isatty(1) && !g_getenv("STY") &&
         !ioctl(1, TIOCGWINSZ, &size) && size.ws_col >= 14 && size.ws_row >= ICON_ROWS+2 &&
-        size.ws_xpixel >= size.ws_col && size.ws_ypixel >= size.ws_row) {
+        (tmux ? encode_symbols && g_get_charset(NULL) && g_strcmp0(g_getenv("TERM"), "dumb")
+              : kitty && size.ws_xpixel >= size.ws_col && size.ws_ypixel >= size.ws_row)) {
         int minimum = 18;
         for (guint i = 0; i < total; i++) {
             const char *word = str(json_array_get_object_element(apps, i), "keyword");
@@ -127,16 +132,23 @@ void print_apps(JsonObject *catalog, FrameEncoder encode_frame) {
         }
         columns = CLAMP(size.ws_col/minimum, 1, MAX_COLUMNS);
         pitch = MIN(size.ws_col/columns, MAX(24, minimum));
+        // Use a 2:1 cell aspect ratio even when tmux reports no pixel size.
+        // Allow taller tiles for detail if the whole grid fits the pane.
+        if (tmux) {
+            int bands = (total+columns-1)/columns;
+            rows = CLAMP((size.ws_row-2)/bands-1, ICON_ROWS, 1+pitch*3/8);
+        }
     }
 
     guint start = 0;
     while (columns && start < total) {
         int count = MIN((guint)columns, total-start);
         g_autoptr(GString) image = logo_row(apps, start, count, pitch,
-            size.ws_xpixel/size.ws_col, size.ws_ypixel/size.ws_row, encode_frame);
+            tmux ? 8 : size.ws_xpixel/size.ws_col, tmux ? 16 : size.ws_ypixel/size.ws_row,
+            rows, tmux ? encode_symbols : encode_frame);
         if (!image) break;
         fwrite(image->str, 1, image->len, stdout);
-        for (int i = 0; i < ICON_ROWS; i++) putchar('\n');
+        for (int i = 0; i < (tmux ? 1 : rows); i++) putchar('\n');
 
         keywords(apps, start, count, pitch);
         start += count;

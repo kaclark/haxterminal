@@ -94,6 +94,10 @@ static void realize(GtkGLArea *area, Pane *p) {
         g_printerr("OpenGL unavailable, using Cairo\n");
         gtk_stack_set_visible_child(GTK_STACK(r->stack), r->software);
     } else p->gpu_name = g_strdup((const char *)glGetString(GL_RENDERER));
+#ifdef __linux__
+    // Hidden tabs may only realize their new GL area when selected.
+    if (p->term.mouse) pty_report_renderer(p);
+#endif
 }
 
 static void unrealize(GtkGLArea *area, Pane *p) {
@@ -442,6 +446,52 @@ void render_font(Pane *p) {
     gtk_widget_queue_draw(p->box);
 }
 
+static void enable_gl(Pane *p) {
+    Renderer *r = p->render;
+    r->gl = gtk_gl_area_new();
+    gtk_gl_area_set_required_version(GTK_GL_AREA(r->gl),3,3);
+    gtk_gl_area_set_has_alpha(GTK_GL_AREA(r->gl),TRUE);
+    g_signal_connect(r->gl,"realize",G_CALLBACK(realize),p);
+    g_signal_connect(r->gl,"unrealize",G_CALLBACK(unrealize),p);
+    g_signal_connect(r->gl,"render",G_CALLBACK(gpu_draw),p);
+    gtk_container_add(GTK_CONTAINER(r->stack),r->gl);
+    gtk_widget_show(r->gl);
+    gtk_stack_set_visible_child(GTK_STACK(r->stack),r->gl);
+}
+
+#ifdef __linux__
+void toggle_renderer(void) {
+    if (app.headless || app.closing) return;
+    app.software = !app.software;
+    for (GList *it = app.panes; it; it = it->next) {
+        Pane *p = it->data;
+        Renderer *r = p->render;
+        if (app.software) {
+            // Keep the GL area alive. Destroying a live context during a
+            // switch can leave X11 displaying its last frame over Cairo.
+            gtk_stack_set_visible_child(GTK_STACK(r->stack), r->software);
+            if (p->term.mouse) pty_report_renderer(p);
+        } else if (!r->gl) enable_gl(p);
+        else if (!gtk_widget_get_realized(r->gl) || p->gpu_name) {
+            // Cairo may have cached glyphs that were never uploaded to GL.
+            reset_atlas(r);
+            gtk_stack_set_visible_child(GTK_STACK(r->stack), r->gl);
+            gtk_gl_area_queue_render(GTK_GL_AREA(r->gl));
+            if (p->term.mouse) pty_report_renderer(p);
+        }
+        pane_redraw(p);
+    }
+}
+#endif
+
+const char *render_name(Pane *p) {
+    if (app.headless) return "headless";
+#ifdef __linux__
+    if (app.software) return "Cairo";
+#endif
+    return p->gpu_name ? p->gpu_name : "Cairo";
+}
+
 void render_init(Pane *p) {
     Renderer *r = p->render = g_new0(Renderer,1);
     r->vertices = g_array_new(FALSE,FALSE,sizeof(Vertex));
@@ -466,17 +516,7 @@ void render_init(Pane *p) {
 #endif
     gtk_container_add(GTK_CONTAINER(r->stack),r->software);
     gtk_widget_show(r->software);
-    if (!app.software) {
-        r->gl = gtk_gl_area_new();
-        gtk_gl_area_set_required_version(GTK_GL_AREA(r->gl),3,3);
-        gtk_gl_area_set_has_alpha(GTK_GL_AREA(r->gl),TRUE);
-        g_signal_connect(r->gl,"realize",G_CALLBACK(realize),p);
-        g_signal_connect(r->gl,"unrealize",G_CALLBACK(unrealize),p);
-        g_signal_connect(r->gl,"render",G_CALLBACK(gpu_draw),p);
-        gtk_container_add(GTK_CONTAINER(r->stack),r->gl);
-        gtk_widget_show(r->gl);
-        gtk_stack_set_visible_child(GTK_STACK(r->stack),r->gl);
-    }
+    if (!app.software) enable_gl(p);
     g_signal_connect(p->box,"size-allocate",G_CALLBACK(resize),p);
 }
 

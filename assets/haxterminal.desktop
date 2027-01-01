@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Haxterminal
+GenericName=Terminal Emulator
+Comment=Open a shell in Haxterminal
+Exec=haxterminal
+Icon=haxterminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=Shell;Console;Command Line;Hax Terminal;
+StartupWMClass=Haxterminal

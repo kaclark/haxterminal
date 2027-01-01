@@ -104,6 +104,18 @@ void pty_resume(Pane *p) {
     g_clear_pointer(&p->background_title, g_free);
 }
 
+#ifdef __linux__
+void pty_report_focus(Pane *p, bool focused) {
+    if (p->tab_fd >= 0)
+        send(p->tab_fd, focused ? "F" : "U", 1, MSG_DONTWAIT);
+}
+
+void pty_report_renderer(Pane *p) {
+    if (p->tab_fd >= 0)
+        send(p->tab_fd, !app.software && p->gpu_name ? "G" : "C", 1, MSG_DONTWAIT);
+}
+#endif
+
 static gboolean tab_request(int fd, GIOCondition cond, gpointer data) {
     Pane *p = data;
     if (cond & (G_IO_HUP | G_IO_ERR)) {
@@ -112,8 +124,21 @@ static gboolean tab_request(int fd, GIOCondition cond, gpointer data) {
     }
     char request[51];
     ssize_t n = recv(fd, request, sizeof request, MSG_DONTWAIT);
-    if (n == 1 && *request == 'D' && app.active == p && !p->background_title)
+    if (n == 1 && *request == 'D' && app.active == p && !p->background_title) {
         toggle_drawer(p);
+        return G_SOURCE_CONTINUE;
+    }
+#ifdef __linux__
+    if (n == 1 && *request == '?') {
+        pty_report_renderer(p);
+        pty_report_focus(p, gtk_widget_has_focus(p->box));
+        return G_SOURCE_CONTINUE;
+    }
+    if (n == 1 && *request == 'G' && app.active == p && p->term.mouse) {
+        toggle_renderer();
+        return G_SOURCE_CONTINUE;
+    }
+#endif
     if (n < 2 || n > 49 || (*request != 'B' && *request != 'S')) return G_SOURCE_CONTINUE;
     request[n] = 0;
     const char *name = request + 1;

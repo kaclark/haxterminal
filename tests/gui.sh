@@ -41,6 +41,14 @@ for mode in --software ""; do
     pid=$!
     window=$(timeout 10 xdotool search --sync --onlyvisible --name '^TerminalTest$' | head -1)
     test -n "$window"
+    test "$(xdotool search --onlyvisible --class '^Haxtools$')" = "$window"
+    ./haxterminal $mode -c NONE -T RegularTest /bin/cat &
+    regular=$!
+    normal=$(timeout 10 xdotool search --sync --onlyvisible --class '^Haxterminal$' | head -1)
+    test -n "$normal" && test "$normal" != "$window"
+    test "$(xdotool getwindowname "$normal")" = RegularTest
+    xdotool windowfocus "$normal" key ctrl+shift+w
+    wait "$regular"
     xdotool windowfocus "$window"
     send 'stty size >size'
     await test -s "$tmp/size"

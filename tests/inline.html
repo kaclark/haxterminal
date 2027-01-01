@@ -13,4 +13,13 @@ input { height:40px }
 <input oninput="output.textContent=this.value">
 <p id="output">Ready</p>
 <div id="target" onclick="document.body.style.background='#00ffaa'"></div>
-<script>const output = document.querySelector('p')</script>
+<div id="focus" style="position:absolute;left:360px;top:100px;width:10px;height:10px"></div>
+<script>
+const output = document.querySelector('p')
+function showFocus() {
+    document.getElementById('focus').style.background = document.hasFocus() ? '#00ff00' : '#ff0000'
+}
+addEventListener('focus', showFocus)
+addEventListener('blur', showFocus)
+showFocus()
+</script>

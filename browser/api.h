@@ -15,4 +15,4 @@ typedef struct {
 } BrowserAPI;
 
 typedef GString *(*FrameEncoder)(const guint8 *, int, int, int, int, int, guint);
-void print_apps(JsonObject *catalog, FrameEncoder encode_frame);
+void print_apps(JsonObject *catalog, FrameEncoder encode_frame, FrameEncoder encode_symbols);

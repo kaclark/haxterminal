@@ -53,11 +53,54 @@ def exercise():
     wait(lambda: ImageGrab.grab().getpixel(target) == (255, 0, 102))
     x("click", 1)
     wait(lambda: ImageGrab.grab().getpixel((left + 310, top + 110)) == (0, 255, 170))
+    # Switch the live page twice. The colored target is set by a click,
+    # so it also detects an accidental navigation or reload.
+    initial = ctl("status")["renderer"]
+    assert (initial == "Cairo") == bool(mode)
+    x("key", "ctrl+shift+g")
+    wait(lambda: ctl("status")["renderer"] != initial)
+    wait(lambda: ImageGrab.grab().getpixel((left + 310, top + 110)) == (0, 255, 170))
+    renderer = "OpenGL" if initial == "Cairo" else "Cairo"
+    ctl("wait", renderer, "3000")
+    state = ctl("status")
+    label = ctl("read")["text"].splitlines()[state["cursor_row"]].index(renderer)
+    x("mousemove", "--window", win, left + (label+1)*st["cell_width"], bottom + 3)
+    x("click", 1)
+    wait(lambda: ctl("status")["renderer"] == initial)
+    # Verify a fresh draw on the display, independent of the agent's state.
+    x("mousemove", "--window", win, 303+left, top+102)
+    wait(lambda: ImageGrab.grab().getpixel(target) == (255, 0, 102))
+    x("mousemove", "--window", win, 310+left, top+110)
+    wait(lambda: ImageGrab.grab().getpixel(target) == (0, 255, 170))
+    wait(lambda: ImageGrab.grab().getpixel((left + 310, top + 110)) == (0, 255, 170))
+    # A hidden drawer keeps its PTY but must disappear from tab screenshots.
+    focus = (left + 365, top + 105)
+    wait(lambda: ImageGrab.grab().getpixel(focus) == (0, 255, 0))
+    x("key", "ctrl+shift+j")
+    wait(lambda: ctl("status").get("drawer") == "open" and ctl("status")["rows"] == 5)
+    shell = ctl("status")
+    assert shell["tab"] == st["tab"] and shell["pid"] > 0
+    wait(lambda: ctl("--pane", str(st["pane"]), "status")["rows"] < rows)
+    wait(lambda: ImageGrab.grab().getpixel(focus) == (255, 0, 0))
+    shot = ctl("screenshot-tab", str(root / "open.png"))
+    assert [r["pane"] for r in shot["regions"]] == [st["pane"], shell["pane"]]
+    x("key", "ctrl+shift+j")
+    wait(lambda: ctl("status")["mouse"] and ctl("status")["rows"] == rows)
+    assert ctl("--pane", str(shell["pane"]), "status")["drawer"] == "hidden"
+    wait(lambda: ImageGrab.grab().getpixel(focus) == (0, 255, 0))
+    shot = ctl("screenshot-tab", str(root / "hidden.png"))
+    assert [r["pane"] for r in shot["regions"]] == [st["pane"]]
+    ctl("send", ":shell\r")
+    wait(lambda: ctl("status")["pid"] == shell["pid"])
+    x("key", "ctrl+shift+w")
+    wait(lambda: ctl("status")["mouse"] and ctl("status")["rows"] == rows)
+    wait(lambda: ImageGrab.grab().getpixel((left + 310, top + 110)) == (0, 255, 170))
     x("key", "Escape")
     wait(lambda: not ctl("status")["mouse"])
     assert ctl("list")["panes"][0]["background"] == "web"
     x("key", "ctrl+shift+Left")
     wait(lambda: ctl("status")["mouse"])
+    wait(lambda: ImageGrab.grab().getpixel(focus) == (0, 255, 0))
     wait(lambda: ImageGrab.grab().getpixel((left + 310, top + 110)) == (0, 255, 170))
     ctl("send", ":sus")
     ctl("wait", ":sus_", "2000")
@@ -75,6 +118,7 @@ def exercise():
     x("mousemove", "--window", win, 55, height - 12)
     x("click", 1)
     wait(lambda: ctl("status")["mouse"])
+    wait(lambda: ImageGrab.grab().getpixel(focus) == (0, 255, 0))
     wait(lambda: ImageGrab.grab().getpixel((left + 310, top + 110)) == (0, 255, 170))
     ctl("send", ":q\r")
     wait(lambda: not ctl("status")["mouse"])

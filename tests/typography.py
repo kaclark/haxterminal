@@ -63,6 +63,8 @@ def measure(cols, percent):
 with tempfile.TemporaryDirectory(dir="/tmp") as root:
     tmp = Path(root)
     (tmp / "type.html").write_text(page)
+    if os.getenv("WAYLAND_DISPLAY") and os.getenv("XDG_RUNTIME_DIR"):
+        os.environ["WAYLAND_DISPLAY"] = os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"])
     os.environ.update(XDG_CONFIG_HOME=root, XDG_CACHE_HOME=root+"/cache", XDG_DATA_HOME=root,
                       XDG_RUNTIME_DIR=root, SHELL="/bin/sh", PS1="$ ")
     server = subprocess.Popen([terminal, "--headless", "-c", "NONE", "-d", root, "/bin/sh"])

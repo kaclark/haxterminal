@@ -49,6 +49,7 @@ static void describe(JsonObject *o, Pane *p) {
     json_object_set_int_member(o, "tab", app.headless ? g_list_index(app.panes,p)+1 :
         gtk_notebook_page_num(GTK_NOTEBOOK(app.tabs),p->page)+1);
     json_object_set_boolean_member(o,"active",app.active==p);
+    if (p->drawer) json_object_set_string_member(o,"drawer",gtk_widget_get_visible(p->box) ? "open" : "hidden");
     json_object_set_string_member(o,"title",title);
     if (p->background_title) json_object_set_string_member(o,"background",p->background_title);
     json_object_set_int_member(o,"pid",p->pid);
@@ -58,7 +59,7 @@ static void describe(JsonObject *o, Pane *p) {
     json_object_set_int_member(o,"rows",t->rows);
     json_object_set_int_member(o,"cell_width",t->cw);
     json_object_set_int_member(o,"cell_height",t->ch);
-    json_object_set_string_member(o,"renderer",app.headless ? "headless" : p->gpu_name ? p->gpu_name : "Cairo");
+    json_object_set_string_member(o,"renderer",render_name(p));
     json_object_set_int_member(o,"image_frames",t->frame_serial);
     json_object_set_int_member(o,"shared_frames",t->shared_frames);
     json_object_set_int_member(o,"drawn_frames",p->drawn_frames);

@@ -60,7 +60,7 @@ def screenshot():
 def run_page(target):
     ctl("run", f"haxchafa --html --rows 12 --agent inline {target}")
     ctl("wait", "Agent on", 12000)
-    web("wait", text="Ready")
+    web("wait", text="Ready", timeout=12000)
     state = ctl("status")
     assert not state["alternate"] and state["mouse"] and not state["cursor_visible"]
     return state

@@ -3,7 +3,7 @@
 set -eu
 export NO_AT_BRIDGE=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11
 make test test-agent test-gui
-dbus-run-session -- xvfb-run -a make WITH_BROWSER=1 test-browser test-inline test-pwa test-sharing test-chafa
+dbus-run-session -- xvfb-run -a make WITH_BROWSER=1 test-browser test-inline test-typography test-pwa test-sharing test-chafa
 dbus-run-session -- xvfb-run -a sh linux/wayland.sh
 (cd ../haxbrowser && python3 tests/passwords.py)
 

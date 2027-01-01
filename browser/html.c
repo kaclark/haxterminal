@@ -33,6 +33,7 @@ static struct {
     gboolean once, busy, paste, active, dirty, agent;
     gint64 deadline, last, motion_until;
     int channel, tab_fd;
+    const char *renderer;
     gboolean hidden, suspended, muted, command, invalid;
     char line[32];
     GString *input;
@@ -124,7 +125,7 @@ static gboolean load_local(Tab *t) {
     return TRUE;
 }
 
-enum { BACKGROUND = 1, BACK, FORWARD, RELOAD, SUSPEND, CLOSE, PROMPT, DRAWER };
+enum { BACKGROUND = 1, BACK, FORWARD, RELOAD, SUSPEND, CLOSE, PROMPT, DRAWER, RENDERER };
 
 static int tab_channel(void) {
     const char *value = g_getenv("HAXTERMINAL_TAB_FD");
@@ -142,9 +143,10 @@ static int tab_channel(void) {
     return fd;
 }
 
-static const int buttons[] = {BACKGROUND, SUSPEND, BACK, FORWARD, RELOAD, CLOSE, PROMPT};
+static const int buttons[] = {BACKGROUND, SUSPEND, BACK, FORWARD, RELOAD, CLOSE, PROMPT, RENDERER};
 
 static const char *button_label(int action) {
+    if (action == RENDERER) return page.cols >= (page.agent ? 90 : 80) ? page.renderer : NULL;
     static const char *labels[] = {NULL, " Esc Background ", " < ", " > ", " Reload ",
                                    " Suspend ", " Close ", " : "};
     static const char *compact[] = {NULL, "BG", "<", ">", "R", "Suspend", "X", ":"};
@@ -179,8 +181,8 @@ static void toolbar(Tab *t) {
     g_autoptr(GString) bar = g_string_new(NULL);
     int remaining = page.cols - 1;
     if (page.command) {
-        g_autofree char *prompt = g_strdup_printf(":%s_  %sshell bg suspend back forward reload q",
-            page.line, page.invalid ? "Unknown command | " : "");
+        g_autofree char *prompt = g_strdup_printf(":%s_  %sshell bg suspend back forward reload%s q",
+            page.line, page.invalid ? "Unknown command | " : "", page.renderer ? " renderer" : "");
         g_string_append_len(bar, prompt, MIN((int)strlen(prompt), remaining));
         remaining = 0;
     }
@@ -312,6 +314,14 @@ static gboolean draw_frame(GtkWidget *view) {
     gtk_widget_draw(view, cr);
     cairo_destroy(cr);
     cairo_surface_flush(slot->surface);
+#ifdef __linux__
+    // Leave the loading toolbar in place while WebKit only has a blank
+    // white backing store. Always present white once the page has loaded.
+    if (host_app && !page.previous && webkit_web_view_is_loading(WEBKIT_WEB_VIEW(view))) {
+        const guint8 *pixels = slot->pixels;
+        if (*pixels == 0xff && !memcmp(pixels, pixels+1, slot->bytes-1)) return TRUE;
+    }
+#endif
     if (page.previous && !memcmp(cairo_image_surface_get_data(page.previous), slot->pixels, slot->bytes))
         return TRUE;
     if (resized) return TRUE;
@@ -443,6 +453,28 @@ static guint start_timer(void) {
     return g_timeout_add(page.channel >= 0 ? interval : 33, tick, NULL);
 }
 
+#ifdef __linux__
+// Inline WebKit has a realized but unmapped host, so it never receives
+// GTK's normal window focus events when the terminal pane gains focus.
+static void inline_focus(gboolean focused) {
+    Tab *t = current_tab();
+    if (!t || page.once || focused == gtk_window_has_toplevel_focus(GTK_WINDOW(host_window))) return;
+    if (focused) {
+        // WebKit routes gamepads only to a visible view in a focused
+        // toplevel. Use GtkWidget's show implementation to set visibility
+        // without GtkWindow's automatic mapping of the native window.
+        if (!gtk_widget_get_visible(host_window))
+            GTK_WIDGET_CLASS(g_type_class_peek(GTK_TYPE_WIDGET))->show(host_window);
+        gtk_widget_grab_focus(GTK_WIDGET(t->view));
+    }
+    GdkEvent *event = gdk_event_new(GDK_FOCUS_CHANGE);
+    event->focus_change.window = g_object_ref(gtk_widget_get_window(host_window));
+    event->focus_change.in = focused;
+    gtk_widget_send_focus_change(host_window, event);
+    gdk_event_free(event);
+}
+#endif
+
 static void background(Tab *t, gboolean suspend) {
     if (page.hidden) return;
     if (page.tab_fd < 0) { stop(NULL); return; }
@@ -451,6 +483,9 @@ static void background(Tab *t, gboolean suspend) {
     if (send(page.tab_fd, message, strlen(message), MSG_DONTWAIT) < 0) return;
     g_source_remove(page.timer);
     page.timer = 0;
+#ifdef __linux__
+    inline_focus(FALSE);
+#endif
     page.hidden = TRUE;
     page.suspended = suspend;
     if (suspend) suspend_media(t, TRUE);
@@ -461,11 +496,19 @@ static gboolean resume_tab(int fd, GIOCondition cond, gpointer data) {
     char action;
     if (cond & (G_IO_HUP | G_IO_ERR) || recv(fd, &action, 1, MSG_DONTWAIT) != 1)
         return G_SOURCE_REMOVE;
+#ifdef __linux__
+    if (action == 'F' || action == 'U') inline_focus(action == 'F' && !page.hidden);
+#endif
+    if (action == 'C' || action == 'G')
+        page.renderer = action == 'G' ? " OpenGL " : " Cairo  ";
     if (action == 'R' && page.hidden) {
         Tab *t = current_tab();
         if (!t) return stop(NULL);
         if (page.suspended) suspend_media(t, FALSE);
         page.hidden = page.suspended = FALSE;
+#ifdef __linux__
+        send(fd, "?", 1, MSG_DONTWAIT);
+#endif
         page.hover = page.pressed = 0;
         page.dirty = TRUE;
         page.deadline = g_get_monotonic_time() + 3000000;
@@ -501,11 +544,19 @@ static gboolean tick(gpointer data) {
     if (!page.once) toolbar(t);
     if (t->load_error) { page.result = 1; return stop(NULL); }
     if (page.once && (view_loading(t) || !*uri(t))) return G_SOURCE_CONTINUE;
-    if (!page.busy && (page.dirty || now < page.motion_until || now - page.last >= 200000)) {
+    // Poll for the first app frame more often than an idle page.
+    gint64 interval = host_app && !page.previous ? 50000 : 200000;
+    if (!page.busy && (page.dirty || now < page.motion_until || now - page.last >= interval)) {
         page.busy = TRUE;
         page.dirty = FALSE;
         page.last = now;
 #if defined(__linux__) || defined(__APPLE__)
+        // WebKit can queue another layout after navigation without a PTY
+        // resize. The unmapped host has no normal GTK layout pass, and
+        // gtk_widget_draw refuses to paint while allocation is pending.
+        GtkAllocation viewport;
+        gtk_widget_get_allocation(host_page, &viewport);
+        gtk_widget_size_allocate(host_page, &viewport);
         if (page.channel >= 0) {
             if (draw_frame(GTK_WIDGET(t->view))) {
                 page.busy = FALSE;
@@ -555,6 +606,7 @@ static void perform(Tab *t, int action) {
         break;
     case BACKGROUND: background(t, FALSE); break;
     case SUSPEND: background(t, TRUE); break;
+    case RENDERER: send(page.tab_fd, "G", 1, MSG_DONTWAIT); break;
     case BACK: view_back(t); break;
     case FORWARD: view_forward(t); break;
     case RELOAD:
@@ -571,13 +623,13 @@ static void command_key(Tab *t, gunichar c) {
     static const struct { const char *name; int action; } commands[] = {
         {"bg", BACKGROUND}, {"background", BACKGROUND}, {"shell", DRAWER},
         {"suspend", SUSPEND}, {"sus", SUSPEND}, {"back", BACK}, {"forward", FORWARD},
-        {"reload", RELOAD}, {"q", CLOSE}, {"quit", CLOSE}, {"close", CLOSE}
+        {"reload", RELOAD}, {"renderer", RENDERER}, {"q", CLOSE}, {"quit", CLOSE}, {"close", CLOSE}
     };
     size_t n = strlen(page.line);
     page.invalid = FALSE;
     if (c == '\r' || c == '\n') {
         for (guint i = 0; i < G_N_ELEMENTS(commands); i++)
-            if (eq(page.line, commands[i].name)) {
+            if (eq(page.line, commands[i].name) && (commands[i].action != RENDERER || page.renderer)) {
                 perform(t, commands[i].action);
                 return;
             }
@@ -675,6 +727,11 @@ static void sequence(Tab *t, const char *s) {
                x == 1 && y > 0 && y < 65536) {
         page.top = y;
         page.dirty = TRUE;
+#ifdef __linux__
+        // The cursor reply confirms the PTY has processed mouse mode and
+        // will forward focus changes. Older terminals ignore this query.
+        if (page.tab_fd >= 0) send(page.tab_fd, "?", 1, MSG_DONTWAIT);
+#endif
     } else if (eq(s, "200~")) page.paste = TRUE;
     else if (eq(s, "201~")) page.paste = FALSE;
     else if (page.command || page.hidden) return;
@@ -799,20 +856,21 @@ static char *default_app_profile(void) {
 
 // Only the installed app records are read from the source browser profile.
 // Clear the catalog context before browser_start initializes its own profile.
-static JsonObject *catalog(const char *profile, const char *query, const char *target, gboolean plain) {
+static JsonObject *catalog(const char *profile, const char *query, const char *target,
+                           gboolean plain, FrameEncoder symbols) {
     if (!*profile || strlen(profile) > 40 ||
         strspn(profile, G_CSET_A_2_Z G_CSET_a_2_z G_CSET_DIGITS "_-") != strlen(profile))
         return failure("Invalid Haxbrowser profile name");
     browser.profile = g_strdup(profile);
     browser.dir = g_build_filename(g_get_user_data_dir(), "haxbrowser", profile, NULL);
     JsonObject *info = inline_lookup(query, target);
-    if (!query && !has(info, "error")) print_apps(info, plain ? NULL : page.encode);
+    if (!query && !has(info, "error")) print_apps(info, plain ? NULL : page.encode, symbols);
     g_clear_pointer(&browser.dir, g_free);
     g_clear_pointer(&browser.profile, g_free);
     return info;
 }
 
-int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
+int hax_html_v2(int argc, char **argv, FrameEncoder encode_frame, FrameEncoder symbols) {
     setlocale(LC_ALL, "");
     g_set_prgname("haxchafa");
     g_autofree char *agent = NULL, *profile = NULL, *query = NULL;
@@ -861,7 +919,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     g_autoptr(JsonObject) info = NULL;
     if (listing || query) {
         if (!profile) profile = default_app_profile();
-        info = catalog(profile, query, argc == 2 ? argv[1] : NULL, plain);
+        info = catalog(profile, query, argc == 2 ? argv[1] : NULL, plain, symbols);
         if (has(info, "error")) {
             g_printerr("haxchafa: %s. Try haxchafa --apps\n", str(info, "error"));
             return 2;
@@ -907,6 +965,17 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     if (!desktop && page.channel < 0) g_setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", TRUE);
 #endif
     gtk_init(NULL, NULL);
+#ifdef __linux__
+    // Full Xft hinting rounds WebKit's glyph advances at 1x. Limit the
+    // adjustment to the inline process and preserve disabled hinting.
+    if (!desktop) {
+        GtkSettings *settings = gtk_settings_get_default();
+        g_autofree char *style = NULL;
+        g_object_get(settings, "gtk-xft-hintstyle", &style, NULL);
+        if (!style || eq(style, "hintfull") || eq(style, "hintmedium"))
+            g_object_set(settings, "gtk-xft-hintstyle", "hintslight", NULL);
+    }
+#endif
     if (!desktop) {
         inline_view = TRUE;
 #if defined(__linux__) || defined(__APPLE__)
@@ -979,4 +1048,9 @@ done:
     close(logfd);
     discard_temp(temp);
     return page.result;
+}
+
+// Older haxchafa executables provide only the Kitty encoder.
+int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
+    return hax_html_v2(argc, argv, encode_frame, NULL);
 }

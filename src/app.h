@@ -79,6 +79,12 @@ void macos_add_tools(void);
 void macos_setup(void);
 bool macos_key(GdkEventKey *event);
 #endif
+#ifdef __linux__
+void pty_report_renderer(Pane *p);
+void pty_report_focus(Pane *p, bool focused);
+void toggle_renderer(void);
+#endif
+const char *render_name(Pane *p);
 void render_init(Pane *p);
 void render_font(Pane *p);
 void render_free(Pane *p);
