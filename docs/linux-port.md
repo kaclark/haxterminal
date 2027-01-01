@@ -55,7 +55,9 @@ haxchafa --apps
 haxchafa --app wikipedia /wiki/Joseph_Schumpeter
 ```
 
-The Wikipedia example requires that keyword in the Linux Haxbrowser catalog. Use `--profile NAME` to choose another catalog. Linux defaults to `default` and macOS to `quartz`.
+The Wikipedia example requires that keyword in the selected Haxbrowser catalog. For apps installed in `work`, launch `haxterminal --browser-profile work` and run `haxchafa --apps` in a shell tab. Alternatively, use `haxchafa --app wikipedia --profile work` from a regular shell. See [catalog selection](../README.md#installed-web-apps-in-a-terminal) for persistent defaults.
+
+For video apps, click the preview to load the player. If the player remains paused, click Play inside it. The normal Haxbrowser autoplay policy applies. On Ubuntu, install `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad` and `gstreamer1.0-libav` for common web video formats.
 
 | Desired sign-in | Inline command | Browser command |
 | --- | --- | --- |
@@ -70,8 +72,23 @@ Both PWA modes use the catalog profile and exact origin for saved passwords. On 
 
 - `src/browser_host.c` loads the GTK adapter relative to the executable. The build tree uses `build/lib/haxterminal/Haxbrowser.so`. Installed binaries use `PREFIX/lib/haxterminal/Haxbrowser.so` and `PREFIX/share/haxterminal/signal.html`.
 - `browser/build.mk` patches copies of Haxbrowser sources under `build/browser`. Update `browser/host.patch` when the upstream GTK interfaces change. Linux links the module with libsecret. The macOS build uses the same adapter and Keychain.
-- `browser/html.c` turns terminal input into WebKit events. The Chafa fork in `vendor/chafa` encodes the frames. SGR 1016 carries pixel coordinates through libvterm. Use a direct PTY that reports its pixel dimensions.
+- `browser/html.c` hosts the Linux inline view in a hidden GTK window so WebKit loads video. Only the child view is mapped. Interactive local playback draws the current WebKit backing store into shared buffers. The direct-stream fallback disables WebKit’s DMA-BUF renderer for offscreen snapshots and uses the Chafa fork in `vendor/chafa` to encode frames. SGR 1016 carries pixel coordinates through libvterm. Use a direct PTY that reports its pixel dimensions.
+- `tests/inline.py` serves a local WebM clip on Linux and checks both playback time and the displayed frame after a color change. This test requires FFmpeg, Pillow and the GStreamer good plugins.
 - `linux/test.sh` runs terminal, agent and GUI checks plus browser control, MCP, HTML, PWA, profile locking, password and installed-path tests. The login fixtures use loopback sites and disposable profiles. `tests/autofill.py` saves a test login in standalone Haxbrowser and verifies that both inline modes can fill and submit it.
 - `tests/media.py` checks the logo, CSS hover and click on a three-pixel target, shortcuts, video pixels and shell return under Xvfb. It covers Cairo and Mesa software OpenGL. `linux/wayland.sh` repeats browser, inline and session tests under nested Weston.
 
 The verified Docker platform is Ubuntu 24.04 ARM64. Before releasing for another target, repeat the suite on that architecture and check hardware acceleration, fractional scaling, clipboard and keyring prompts in a logged-in desktop session.
+
+## Measure inline playback
+
+Run the following in a desktop session with the browser-enabled build and FFmpeg. Keep the benchmark window visible.
+
+```sh
+export PATH="$PWD/build/bin:$PWD/../haxbrowser:$PATH"
+python3 tests/frame_rate.py ./haxterminal
+HAXCHAFA_STREAM=1 python3 tests/frame_rate.py ./haxterminal
+```
+
+The first run uses a private per-pane socket and up to three reusable Linux memfd buffers. The second uses compressed Kitty packets. New shell processes inherit the channel when Haxterminal starts, so restart the terminal after upgrading from a version without it. On a GPU-enabled desktop WebKit can use its normal compositor and Haxterminal uploads changed pixels to an OpenGL texture. Cairo and headless snapshots can read the same pixels.
+
+For an agent-enabled test pane, compare two `haxterminal ctl --json status` samples. Divide the changes in `image_frames`, `shared_frames` and `drawn_frames` by elapsed seconds. They count accepted images, the shared subset, and draws containing a new image. Headless mode does not draw to a screen. The `renderer` field identifies the terminal renderer. These metrics do not establish which video decoder the browser chose.

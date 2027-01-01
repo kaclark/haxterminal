@@ -12,6 +12,7 @@
 #include <pwd.h>
 #include <signal.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -95,6 +96,8 @@ static void reap(GPid pid, int status, gpointer data) {
 }
 
 void pty_close(Pane *p) {
+    if (p->term.frame_fd >= 0) close(p->term.frame_fd);
+    p->term.frame_fd = -1;
     if (p->read_id) g_source_remove(p->read_id);
     if (p->write_id) g_source_remove(p->write_id);
     if (p->child_id) {
@@ -121,6 +124,8 @@ bool pty_start(Pane *p, char **cmd) {
     env = g_environ_setenv(env, "TERM", "xterm-256color", TRUE);
     env = g_environ_setenv(env, "COLORTERM", "truecolor", TRUE);
     env = g_environ_setenv(env, "TERM_PROGRAM", "haxterminal", TRUE);
+    if (app.browser_profile)
+        env = g_environ_setenv(env, "HAXCHAFA_PROFILE", app.browser_profile, TRUE);
     if (app.session) env = g_environ_setenv(env, "HAXTERMINAL_AGENT", "1", TRUE);
     // Chafa detects the Kitty graphics protocol from the terminal PID.
     // Keep TERM usable on systems without the xterm-kitty terminfo entry.
@@ -134,8 +139,25 @@ bool pty_start(Pane *p, char **cmd) {
     env = g_environ_unsetenv(env, "KITTY_WINDOW_ID");
     env = g_environ_unsetenv(env, "LINES");
     env = g_environ_unsetenv(env, "COLUMNS");
+    env = g_environ_unsetenv(env, "HAXTERMINAL_FRAME_FD");
+#ifdef __linux__
+    // A private channel per PTY for frame handles and release notifications.
+    int channel[2];
+    int sender = -1;
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, channel) == 0) {
+        p->term.frame_fd = channel[0];
+        sender = channel[1];
+        int limit = 4096;
+        setsockopt(sender, SOL_SOCKET, SO_SNDBUF, &limit, sizeof limit);
+        g_autofree char *value = g_strdup_printf("%d", sender);
+        env = g_environ_setenv(env, "HAXTERMINAL_FRAME_FD", value, TRUE);
+    }
+#endif
     p->pid = forkpty(&p->fd, NULL, NULL, &size);
     if (p->pid == 0) {
+#ifdef __linux__
+        if (sender >= 0) fcntl(sender, F_SETFD, 0);
+#endif
         signal(SIGPIPE, SIG_DFL);
         signal(SIGHUP, SIG_DFL);
         signal(SIGINT, SIG_DFL);
@@ -153,6 +175,9 @@ bool pty_start(Pane *p, char **cmd) {
         _exit(127);
     }
     int err = errno;
+#ifdef __linux__
+    if (sender >= 0) close(sender);
+#endif
     g_strfreev(env);
     if (p->pid < 0) {
         p->fd = -1;

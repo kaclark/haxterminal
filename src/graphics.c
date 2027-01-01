@@ -1,4 +1,6 @@
+#define _GNU_SOURCE
 #include "term.h"
+#include "frames.h"
 #include <png.h>
 #include <string.h>
 #include <zlib.h>
@@ -125,8 +127,44 @@ static void place(Term *t, Command c, Image *im) {
     if (!c.stationary) vterm_state_advance_image(t->state, im->rows, im->cols);
 }
 
+#ifdef __linux__
+typedef struct { void *data; size_t size; Term *term; uint32_t ticket; } Mapping;
+
+static void unmap_frame(void *user) {
+    Mapping *map = user;
+    munmap(map->data, map->size);
+    // GTK and the screenshot renderer have both released the surface.
+    if (map->term->frame_fd >= 0)
+        send(map->term->frame_fd, &map->ticket, sizeof map->ticket, MSG_DONTWAIT | MSG_NOSIGNAL);
+    g_free(map);
+}
+
+static cairo_surface_t *shared_frame(Term *t, Command c) {
+    static cairo_user_data_key_t key;
+    if (t->frame_fd < 0 || !valid_size(c.w, c.h) || !c.id || c.format != 32 ||
+        c.action != 'T' || !c.stationary || c.compression) return NULL;
+    size_t bytes = (size_t)c.w*c.h*4;
+    uint32_t ticket;
+    int fd = frame_receive(t->frame_fd, c.id, bytes, &ticket);
+    if (fd < 0) return NULL;
+    void *data = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (data == MAP_FAILED) return NULL;
+    Mapping *map = g_new(Mapping, 1);
+    *map = (Mapping){data, bytes, t, ticket};
+    cairo_surface_t *surface = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32,
+                                                                  c.w, c.h, 4*c.w);
+    if (cairo_surface_set_user_data(surface, &key, map, unmap_frame)) {
+        cairo_surface_destroy(surface);
+        unmap_frame(map);
+        return NULL;
+    }
+    return surface;
+}
+#endif
+
 static const char *execute(Term *t, Graphics *g, Command c) {
-    if (c.medium != 'd') return "ENOTSUP:direct transfers only";
+    if (c.medium != 'd' && c.medium != 'h') return "ENOTSUP:unsupported transfer";
     if (c.cols > 4096 || c.rows > 4096) return "EINVAL:placement too large";
     if (c.action == 'd') {
         if (c.deletion == 'a' || c.deletion == 'A') graphics_clear(g);
@@ -146,7 +184,11 @@ static const char *execute(Term *t, Graphics *g, Command c) {
         return "ENOENT:unknown image";
     }
     if (c.action != 'q' && c.action != 'T' && c.action != 't') return "ENOTSUP:unknown action";
-    cairo_surface_t *surface = decode(c, g->payload->str);
+    cairo_surface_t *surface = NULL;
+    if (c.medium == 'd') surface = decode(c, g->payload->str);
+#ifdef __linux__
+    else if (!g->payload->len) surface = shared_frame(t, c);
+#endif
     if (!surface) return "EINVAL:invalid image";
     if (c.action == 'q') { cairo_surface_destroy(surface); return NULL; }
     size_t size = 4*cairo_image_surface_get_width(surface)*cairo_image_surface_get_height(surface);
@@ -158,6 +200,8 @@ static const char *execute(Term *t, Graphics *g, Command c) {
     }
     Image *im = g_new0(Image, 1);
     im->id = c.id;
+    im->serial = ++t->frame_serial;
+    if (c.medium == 'h') t->shared_frames++;
     im->surface = surface;
     // mpv streams anonymous opaque frames into a fixed rectangle. Retire
     // covered frames before eviction so video cannot displace unrelated IDs.

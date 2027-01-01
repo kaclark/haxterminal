@@ -57,6 +57,10 @@ static void describe(JsonObject *o, Pane *p) {
     json_object_set_int_member(o,"rows",t->rows);
     json_object_set_int_member(o,"cell_width",t->cw);
     json_object_set_int_member(o,"cell_height",t->ch);
+    json_object_set_string_member(o,"renderer",app.headless ? "headless" : p->gpu_name ? p->gpu_name : "Cairo");
+    json_object_set_int_member(o,"image_frames",t->frame_serial);
+    json_object_set_int_member(o,"shared_frames",t->shared_frames);
+    json_object_set_int_member(o,"drawn_frames",p->drawn_frames);
     json_object_set_int_member(o,"padding",app.cfg.padding);
     json_object_set_int_member(o,"history",t->alt ? 0 : t->count);
     json_object_set_int_member(o,"offset",t->offset);

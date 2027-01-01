@@ -22,7 +22,9 @@ struct Renderer {
     int x, y, scale;
     cairo_t *cr;
     GArray *vertices;
-    GLuint vao, vbo, program, texture;
+    GLuint vao, vbo, program, texture, image_texture;
+    int image_width, image_height;
+    guint64 image_serial;
 };
 
 static GLuint shader(GLenum kind, const char *source) {
@@ -91,15 +93,20 @@ static void realize(GtkGLArea *area, Pane *p) {
     if (gtk_gl_area_get_error(area) || !gpu_init(r)) {
         g_printerr("OpenGL unavailable, using Cairo\n");
         gtk_stack_set_visible_child(GTK_STACK(r->stack), r->software);
-    }
+    } else p->gpu_name = g_strdup((const char *)glGetString(GL_RENDERER));
 }
 
 static void unrealize(GtkGLArea *area, Pane *p) {
     Renderer *r = p->render;
+    g_clear_pointer(&p->gpu_name, g_free);
     gtk_gl_area_make_current(area);
     if (gtk_gl_area_get_error(area)) return;
     glDeleteProgram(r->program);
     glDeleteTextures(1, &r->texture);
+    glDeleteTextures(1, &r->image_texture);
+    r->image_texture = 0;
+    r->image_serial = 0;
+    r->image_width = r->image_height = 0;
     glDeleteBuffers(1, &r->vbo);
     glDeleteVertexArrays(1, &r->vao);
     r->program = r->texture = r->vbo = r->vao = 0;
@@ -215,10 +222,12 @@ static void draw_images(Pane *p) {
     Term *t = &p->term;
     Renderer *r = p->render;
     GPtrArray *list = t->graphics[t->alt].images;
+    guint64 latest = p->drawn_serial;
     for (unsigned i=0; i<list->len; i++) {
         Image *im = list->pdata[i];
         int row = im->row + t->offset;
         if (!im->visible || row+im->rows <= 0 || row >= t->rows) continue;
+        latest = MAX(latest, im->serial);
         int x = app.cfg.padding + im->col*t->cw, y = app.cfg.padding + row*t->ch;
         int w = im->cols*t->cw, h = im->rows*t->ch;
         int sw = cairo_image_surface_get_width(im->surface), sh = cairo_image_surface_get_height(im->surface);
@@ -233,19 +242,34 @@ static void draw_images(Pane *p) {
             cairo_restore(r->cr);
         } else {
             flush(r);
-            GLuint id;
-            glGenTextures(1,&id);
-            glBindTexture(GL_TEXTURE_2D,id);
-            texture_params();
-            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,sw,sh,0,GL_BGRA,GL_UNSIGNED_BYTE,
-                         cairo_image_surface_get_data(im->surface));
+            // Stream successive frames into one allocation. Cursor updates
+            // and window redraws can reuse the pixels already on the GPU.
+            if (!r->image_texture) {
+                glGenTextures(1, &r->image_texture);
+                glBindTexture(GL_TEXTURE_2D, r->image_texture);
+                texture_params();
+            } else glBindTexture(GL_TEXTURE_2D, r->image_texture);
+            if (r->image_serial != im->serial) {
+                cairo_surface_flush(im->surface);
+                const void *data = cairo_image_surface_get_data(im->surface);
+                if (sw != r->image_width || sh != r->image_height) {
+                    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,sw,sh,0,GL_BGRA,GL_UNSIGNED_BYTE,data);
+                    r->image_width = sw;
+                    r->image_height = sh;
+                } else glTexSubImage2D(GL_TEXTURE_2D,0,0,0,sw,sh,GL_BGRA,GL_UNSIGNED_BYTE,data);
+                r->image_serial = im->serial;
+            }
             VTermColor white;
             vterm_color_rgb(&white,255,255,255);
             quad(r,x,y,w,h,0,0,1,1,white);
             flush(r);
-            glDeleteTextures(1,&id);
             glBindTexture(GL_TEXTURE_2D,r->texture);
         }
+    }
+    // Snapshot rendering uses a temporary renderer and must not count as presentation.
+    if (latest != p->drawn_serial && r->stack) {
+        p->drawn_serial = latest;
+        p->drawn_frames++;
     }
 }
 
@@ -352,6 +376,7 @@ cairo_surface_t *render_snapshot(Pane *p) {
     if (cairo_surface_status(image)) { cairo_surface_destroy(image); return NULL; }
     Renderer *live = p->render;
     Renderer temp = *live;
+    temp.stack = NULL;
     temp.scale = 1;
     temp.atlas = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ATLAS, ATLAS);
     temp.glyphs = g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
@@ -437,6 +462,7 @@ void render_init(Pane *p) {
 }
 
 void render_free(Pane *p) {
+    g_free(p->gpu_name);
     Renderer *r = p->render;
     g_object_unref(r->layout);
     for (int i=0; i<4; i++) pango_font_description_free(r->fonts[i]);

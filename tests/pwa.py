@@ -84,6 +84,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
     tmp = Path(root)
     os.environ.update(XDG_CONFIG_HOME=root, XDG_CACHE_HOME=root+"/cache", XDG_DATA_HOME=root,
                       XDG_RUNTIME_DIR=root+"/run", SHELL="/bin/sh", PS1="$ ")
+    os.environ.pop("HAXCHAFA_PROFILE", None)
     threading.Thread(target=http.serve_forever, daemon=True).start()
     origin = f"http://127.0.0.1:{http.server_port}"
     start = origin + "/reader/"
@@ -125,6 +126,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
         leave()
         assert record.read_text() == metadata
         assert list((tmp/"haxbrowser"/profile).iterdir()) == [record.parent]
+        assert not (tmp/"haxbrowser/pwatest").exists(), "Agent settings must stay temporary"
     finally:
         server.terminate()
         server.wait(timeout=8)

@@ -16,6 +16,7 @@ typedef struct {
 
 typedef struct {
     unsigned id;
+    guint64 serial;
     int row, col, rows, cols;
     cairo_surface_t *surface;
     bool visible;
@@ -36,6 +37,8 @@ typedef struct {
     bool alt, cursor;
     Keyboard keyboard[2];
     Graphics graphics[2];
+    int frame_fd;
+    guint64 frame_serial, shared_frames;
     Line **history;
     int capacity, start, count, offset;
     GString *title;

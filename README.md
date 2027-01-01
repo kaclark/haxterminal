@@ -28,6 +28,8 @@ The module uses Haxbrowser's GTK interface, WebKit view and control server. The 
 
 With the module enabled, the first build also fetches the pinned Chafa 1.18.3 source release, verifies its SHA-256, and builds the local fork in `build/chafa-1.18.3`. For an offline build, put the release archive at `build/chafa-1.18.3.tar.xz` first. The app adds its own tools to the shell PATH. The fork is called `haxchafa` and leaves any existing `chafa` installation alone.
 
+See the [MacBook Metal handoff](docs/macos-metal.md) for the inline playback benchmark and proposed Quartz experiments.
+
 ### Linux
 
 Use `make WITH_BROWSER=1` to include the GTK Haxbrowser tab, Haxchafa and installed web apps. The [Linux port handoff](docs/linux-port.md) covers dependencies, installation and testing. With the matching Haxbrowser checkout at `../haxbrowser`, build and test in Docker with
@@ -85,7 +87,7 @@ The demo runs locally. Hover over a preset, drag the density slider or move over
 
 Inline pages and PWAs fill the pane down to a one-row toolbar. Resize the window or drag a split divider to reflow the live page. Narrow panes use **Esc | < | > | R** for shell, back, forward and reload. Use `--rows N` to cap the page height. The page shrinks to fit smaller panes and grows back up to that limit.
 
-This is a foreground command. A private Haxbrowser WebKit view runs the page and its JavaScript offscreen. Chafa streams changed frames to a single Kitty placement in the normal terminal buffer. Pixel mouse reporting (SGR 1016) carries motion, drag, click and scroll events back to WebKit. Type into focused controls or paste with **⌘V** on macOS or **Ctrl+Shift+V** on Linux. The bottom strip has back, forward and reload controls. Resize the pane to change the viewport. Use a direct PTY with an interactive stdin and stdout.
+This is a foreground command. A private Haxbrowser WebKit view runs the page and its JavaScript offscreen. On Linux, a local Haxterminal and Haxchafa exchange reusable shared buffers and update one image placement. The OpenGL renderer reuses its texture. Other terminals and one-shot output use the Kitty image stream. Set `HAXCHAFA_STREAM=1` to force that fallback. Pixel mouse reporting (SGR 1016) carries motion, drag, click and scroll events back to WebKit. Type into focused controls or paste with **⌘V** on macOS or **Ctrl+Shift+V** on Linux. The bottom strip has back, forward and reload controls. Resize the pane to change the viewport. Use a direct PTY with an interactive stdin and stdout.
 
 Use HTTP(S) for SPAs that need an origin, module imports or a development server. On macOS only open trusted content with the local Quartz engine. The inline view uses temporary browser data, suppresses downloads and permission prompts, and supports one foreground page. The final image stays visible in terminal history until cleared or evicted. It does not retain a running browser. For a persistent browser session and native browser UI use **⌘B** or **Ctrl+Shift+B**.
 
@@ -93,7 +95,7 @@ To share a live page with an agent, see [inline controls](docs/agent.md#inline-h
 
 ## Installed web apps in a terminal
 
-The `--app` command reads the installed apps in Haxbrowser’s `quartz` profile on macOS or `default` on Linux. Choose a different catalog with `--profile NAME`. Use a keyword from `--apps` and optionally provide an in-scope path or URL.
+Run `haxchafa --apps` to list installed Haxbrowser apps. Use a keyword with `--app` and optionally provide an in-scope path or URL. In a window launched with `haxterminal --browser-profile work`, shell tabs and splits automatically use the `work` catalog.
 
 ```sh
 haxchafa --apps
@@ -101,6 +103,8 @@ haxchafa --app wikipedia
 haxchafa --app wikipedia /wiki/Joseph_Schumpeter
 haxchafa --apps --profile work
 ```
+
+For both commands, `--profile NAME` overrides the shell’s `HAXCHAFA_PROFILE`. Haxterminal sets this variable when you use `--browser-profile`. If the variable is unset or empty, haxchafa reads a single profile name from `$XDG_CONFIG_HOME/haxterminal/app-profile` (normally `~/.config/haxterminal/app-profile`). Without a preference the default is `quartz` on macOS and `default` on Linux. Selecting a catalog also selects the saved login profile. Inline site data stays separate unless you use `--shared`.
 
 Haxbrowser checks the app identity and launches the PWA in the terminal pane. With no path, the app starts at its registered start URL. The toolbar shows the PWA keyword while the current page is within scope. The desktop installation stays unchanged.
 

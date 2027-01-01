@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A foreground PTY client. Only WebKit knows about DOM layout, focus and JS.
-// The host terminal receives ordinary Kitty images and sends SGR input.
-#define _DEFAULT_SOURCE
+// The host terminal receives image placements and sends SGR input.
+#define _GNU_SOURCE
 #include "browser.h"
 #include "api.h"
+#include "../src/frames.h"
 #include <fcntl.h>
 #include <glib-unix.h>
 #include <locale.h>
@@ -17,7 +18,7 @@
 extern const BrowserAPI haxbrowser_v1;
 JsonObject *host_app;
 const char *host_runtime;
-gboolean shared_profile, app_logins;
+gboolean shared_profile, app_logins, inline_view;
 int browser_start(int argc, char **argv);
 typedef GString *(*FrameEncoder)(const guint8 *, int, int, int, int, int, guint);
 
@@ -25,11 +26,12 @@ static struct {
     FrameEncoder encode;
     struct termios saved;
     int cols, rows, term_rows, cw, ch, top, limit, result;
-    guint id, escape, failures;
+    guint id, escape, failures, ticket;
     gboolean once, busy, paste, active, dirty, agent;
-    gint64 deadline, last;
+    gint64 deadline, last, motion_until;
+    int channel;
     GString *input;
-    GBytes *previous;
+    cairo_surface_t *previous;
     int hover, pressed;
     char *status;
     const char *local_file, *local_url;
@@ -80,7 +82,7 @@ static void resize_page(struct winsize size) {
     page.cw = size.ws_xpixel / size.ws_col;
     page.ch = size.ws_ypixel / size.ws_row;
     page.hover = page.pressed = 0;
-    g_clear_pointer(&page.previous, g_bytes_unref);
+    g_clear_pointer(&page.previous, cairo_surface_destroy);
     g_clear_pointer(&page.status, g_free);
     if (!anchored) {
         // Reserve lines once at launch and remeasure capped inline pages
@@ -100,7 +102,12 @@ static void resize_page(struct winsize size) {
         width = MAX(1, width / 2);
         height = MAX(1, height / 2);
     }
+#ifdef __linux__
+    GtkAllocation allocation = {0, 0, width, height};
+    gtk_widget_size_allocate(host_page, &allocation);
+#else
     gtk_widget_set_size_request(host_window, width, height);
+#endif
     page.dirty = TRUE;
 }
 
@@ -161,6 +168,123 @@ static void toolbar(Tab *t) {
     fflush(stdout);
 }
 
+static int frame_channel(void) {
+#ifdef __linux__
+    const char *value = g_getenv("HAXTERMINAL_FRAME_FD");
+    const char *pid = g_getenv("KITTY_PID");
+    if (!value || !pid || g_getenv("TMUX") || g_getenv("STY") ||
+        g_getenv("HAXCHAFA_STREAM") || tcgetpgrp(1) != getpgrp()) return -1;
+    char *end;
+    long fd = strtol(value, &end, 10);
+    if (*end || fd < 3 || fd > G_MAXINT) return -1;
+    struct ucred peer;
+    socklen_t len = sizeof peer;
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &len) ||
+        peer.uid != getuid() || peer.pid != g_ascii_strtoll(pid, NULL, 10)) return -1;
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) == 0) return fd;
+#endif
+    return -1;
+}
+
+#ifdef __linux__
+typedef struct {
+    cairo_surface_t *surface;
+    void *pixels;
+    size_t bytes;
+    int fd;
+    guint32 ticket;
+} FrameSlot;
+
+static FrameSlot slots[3];
+
+static void clear_slots(void) {
+    for (unsigned i = 0; i < G_N_ELEMENTS(slots); i++) {
+        FrameSlot *slot = &slots[i];
+        if (!slot->surface) continue;
+        cairo_surface_destroy(slot->surface);
+        munmap(slot->pixels, slot->bytes);
+        close(slot->fd);
+        *slot = (FrameSlot){0};
+    }
+}
+
+static gboolean init_slot(FrameSlot *slot, int width, int height, int scale) {
+    size_t bytes = (size_t)width*height*4;
+    int fd = memfd_create("hax-frame", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    if (fd < 0) return FALSE;
+    void *pixels = MAP_FAILED;
+    if (!ftruncate(fd, bytes)) pixels = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (pixels == MAP_FAILED || fcntl(fd, F_ADD_SEALS, FRAME_SEALS) < 0) goto fail;
+    cairo_surface_t *s = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_ARGB32,
+                                                             width, height, 4*width);
+    if (cairo_surface_status(s)) { cairo_surface_destroy(s); goto fail; }
+    cairo_surface_set_device_scale(s, scale, scale);
+    *slot = (FrameSlot){.surface=s, .pixels=pixels, .bytes=bytes, .fd=fd};
+    return TRUE;
+fail:
+    if (pixels != MAP_FAILED) munmap(pixels, bytes);
+    close(fd);
+    return FALSE;
+}
+
+// Paint WebKit's current backing store directly into a reusable frame. A
+// slot remains read-only to us until the terminal releases that exact ticket.
+static gboolean draw_frame(GtkWidget *view) {
+    int scale = gtk_widget_get_scale_factor(view);
+    int width = gtk_widget_get_allocated_width(view)*scale;
+    int height = gtk_widget_get_allocated_height(view)*scale;
+    if (width < 1 || height < 1 || width > 16384 || height > 16384 ||
+        (gsize)width*height > 4096*4096) return FALSE;
+    for (int n = 0; n < 32; n++) {
+        guint32 ticket;
+        if (recv(page.channel, &ticket, sizeof ticket, MSG_DONTWAIT) != sizeof ticket) break;
+        for (unsigned i = 0; i < G_N_ELEMENTS(slots); i++)
+            if (slots[i].ticket == ticket) slots[i].ticket = 0;
+    }
+    if (slots[0].surface && (cairo_image_surface_get_width(slots[0].surface) != width ||
+        cairo_image_surface_get_height(slots[0].surface) != height)) {
+        g_clear_pointer(&page.previous, cairo_surface_destroy);
+        clear_slots();
+    }
+    FrameSlot *slot = NULL;
+    for (unsigned i = 0; i < G_N_ELEMENTS(slots); i++) {
+        if (!slots[i].ticket && (!slots[i].surface || slots[i].surface != page.previous)) {
+            slot = &slots[i];
+            break;
+        }
+    }
+    if (!slot) return TRUE; // Backpressure: skip this frame instead of queuing latency.
+    if (!slot->surface && !init_slot(slot, width, height, scale)) return FALSE;
+    cairo_t *cr = cairo_create(slot->surface);
+    gtk_widget_draw(view, cr);
+    cairo_destroy(cr);
+    cairo_surface_flush(slot->surface);
+    if (page.previous && !memcmp(cairo_image_surface_get_data(page.previous), slot->pixels, slot->bytes))
+        return TRUE;
+    if (resized) return TRUE;
+    guint32 token = ++page.ticket;
+    if (!token) token = ++page.ticket;
+    if (frame_send(page.channel, (FrameMessage){page.id, token}, slot->fd)) return FALSE;
+    slot->ticket = token;
+    printf("\033[%d;1H\033_Ga=T,t=h,f=32,C=1,q=2,i=%u,s=%d,v=%d,c=%d,r=%d;\033\\\033[%d;1H",
+           page.top, page.id, width, height, page.cols, page.rows, page.top + page.rows);
+    fflush(stdout);
+    g_clear_pointer(&page.previous, cairo_surface_destroy);
+    page.previous = cairo_surface_reference(slot->surface);
+    page.motion_until = g_get_monotonic_time() + 400000;
+    return TRUE;
+}
+#endif
+
+static gboolean send_frame(const guint8 *pixels, int w, int h, int stride) {
+    GString *out = page.encode(pixels, w, h, stride, page.cols, page.rows, page.id);
+    if (!out) return FALSE;
+    printf("\033[%d;1H", page.top);
+    fwrite(out->str, 1, out->len, stdout);
+    g_string_free(out, TRUE);
+    return TRUE;
+}
+
 static void captured(GObject *source, GAsyncResult *res, gpointer data) {
     (void)data;
     page.busy = FALSE;
@@ -180,17 +304,17 @@ static void captured(GObject *source, GAsyncResult *res, gpointer data) {
     const guint8 *pixels = cairo_image_surface_get_data(surface);
     if (!pixels || !w || !h) goto done;
     gsize bytes = (gsize)stride*h;
-    if (page.previous && g_bytes_get_size(page.previous) == bytes &&
-        !memcmp(g_bytes_get_data(page.previous, NULL), pixels, bytes)) goto done;
-    GString *out = page.encode(pixels, w, h, stride, page.cols, page.rows, page.id);
-    if (!out) { page.result = 1; stop(NULL); goto done; }
-    printf("\033[%d;1H", page.top);
-    fwrite(out->str, 1, out->len, stdout);
+    if (page.previous && cairo_image_surface_get_stride(page.previous) == stride &&
+        cairo_image_surface_get_height(page.previous) == h &&
+        !memcmp(cairo_image_surface_get_data(page.previous), pixels, bytes)) goto done;
+    if (!send_frame(pixels, w, h, stride)) { page.result = 1; stop(NULL); goto done; }
     printf("\033[%d;1H", page.top + page.rows);
     fflush(stdout);
-    g_string_free(out, TRUE);
-    g_clear_pointer(&page.previous, g_bytes_unref);
-    page.previous = g_bytes_new(pixels, bytes);
+    // Hidden GTK hosts may never emit draw while video is playing. Keep
+    // sampling at display speed during motion, then idle on static pages.
+    page.motion_until = g_get_monotonic_time() + 400000;
+    g_clear_pointer(&page.previous, cairo_surface_destroy);
+    page.previous = cairo_surface_reference(surface);
     if (page.once) stop(NULL);
 done:
     cairo_surface_destroy(surface);
@@ -198,7 +322,7 @@ done:
 
 static gboolean redraw(GtkWidget *view, cairo_t *cr, gpointer data) {
     (void)view; (void)cr; (void)data;
-    page.dirty = TRUE;
+    if (!page.busy) page.dirty = TRUE;
     return FALSE;
 }
 
@@ -228,14 +352,48 @@ static gboolean tick(gpointer data) {
     if (!page.once) toolbar(t);
     if (t->load_error) { page.result = 1; return stop(NULL); }
     if (page.once && (view_loading(t) || !*uri(t))) return G_SOURCE_CONTINUE;
-    if (!page.busy && (page.dirty || now - page.last >= 200000)) {
+    if (!page.busy && (page.dirty || now < page.motion_until || now - page.last >= 200000)) {
         page.busy = TRUE;
         page.dirty = FALSE;
         page.last = now;
+#ifdef __linux__
+        if (page.channel >= 0) {
+            if (draw_frame(GTK_WIDGET(t->view))) {
+                page.busy = FALSE;
+                return G_SOURCE_CONTINUE;
+            }
+            page.channel = -1;
+            g_clear_pointer(&page.previous, cairo_surface_destroy);
+            clear_slots();
+        }
+#endif
         webkit_web_view_get_snapshot(t->view, WEBKIT_SNAPSHOT_REGION_VISIBLE,
                                      WEBKIT_SNAPSHOT_OPTIONS_NONE, NULL, captured, NULL);
     }
     return G_SOURCE_CONTINUE;
+}
+
+void host_event(GtkWidget *widget, GdkEvent *event) {
+#ifdef __linux__
+    // gtk_widget_event drops input to children of an unmapped toplevel.
+    // Forward terminal events only to the inline WebKit widget.
+    if (inline_view) {
+        const char *signal;
+        switch (event->type) {
+        case GDK_MOTION_NOTIFY: signal = "motion-notify-event"; break;
+        case GDK_BUTTON_PRESS: signal = "button-press-event"; break;
+        case GDK_BUTTON_RELEASE: signal = "button-release-event"; break;
+        case GDK_SCROLL: signal = "scroll-event"; break;
+        case GDK_KEY_PRESS: signal = "key-press-event"; break;
+        case GDK_KEY_RELEASE: signal = "key-release-event"; break;
+        default: return;
+        }
+        gboolean handled;
+        g_signal_emit_by_name(widget, signal, event, &handled);
+        return;
+    }
+#endif
+    gtk_widget_event(widget, event);
 }
 
 static void pointer(Tab *t, int code, int x, int y, gboolean release) {
@@ -300,7 +458,7 @@ static void pointer(Tab *t, int code, int x, int y, gboolean release) {
     event->any.window = g_object_ref(gtk_widget_get_window(w));
     GdkSeat *seat = gdk_display_get_default_seat(gtk_widget_get_display(w));
     gdk_event_set_device(event, gdk_seat_get_pointer(seat));
-    gtk_widget_event(w, event);
+    host_event(w, event);
     gdk_event_free(event);
     page.dirty = TRUE;
 }
@@ -409,6 +567,20 @@ static void discard_temp(GFile *file) {
     g_file_delete(file, NULL, NULL);
 }
 
+static char *default_app_profile(void) {
+    const char *name = g_getenv("HAXCHAFA_PROFILE");
+    if (name && *name) return g_strdup(name);
+    // Do not cache GLib's config directory before agent and one-shot views
+    // switch XDG_CONFIG_HOME to their temporary directory.
+    const char *config = g_getenv("XDG_CONFIG_HOME");
+    g_autofree char *path = config && *config
+        ? g_build_filename(config, "haxterminal", "app-profile", NULL)
+        : g_build_filename(g_get_home_dir(), ".config", "haxterminal", "app-profile", NULL);
+    char *value = NULL;
+    if (g_file_get_contents(path, &value, NULL, NULL)) return g_strstrip(value);
+    return g_strdup(HAX_DEFAULT_PROFILE);
+}
+
 // Only the installed app records are read from the source browser profile.
 // Clear the catalog context before browser_start initializes its own profile.
 static JsonObject *catalog(const char *profile, const char *query, const char *target) {
@@ -443,6 +615,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     g_autofree char *agent = NULL, *profile = NULL, *query = NULL;
     gboolean listing = FALSE, desktop = FALSE;
     page.limit = 4096;
+    page.ticket = g_random_int();
     page.id = g_random_int_range(1, 1 << 24);
     page.encode = encode_frame;
     GOptionEntry opts[] = {
@@ -450,7 +623,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         {"shared", 0, 0, G_OPTION_ARG_NONE, &shared_profile, "Use the Haxbrowser profile for site data and saved logins", NULL},
         {"apps", 0, 0, G_OPTION_ARG_NONE, &listing, "List installed Haxbrowser apps", NULL},
         {"app", 0, 0, G_OPTION_ARG_STRING, &query, "Launch an installed web app inline", "KEYWORD"},
-        {"profile", 0, 0, G_OPTION_ARG_STRING, &profile, "Source Haxbrowser profile (default " HAX_DEFAULT_PROFILE ")", "NAME"},
+        {"profile", 0, 0, G_OPTION_ARG_STRING, &profile, "Override HAXCHAFA_PROFILE or the configured app profile", "NAME"},
         {"rows", 0, 0, G_OPTION_ARG_INT, &page.limit, "Maximum page height in terminal rows", "N"},
         {"print", 0, 0, G_OPTION_ARG_NONE, &page.once, "Print a single frame and exit", NULL},
         {"agent", 0, 0, G_OPTION_ARG_STRING, &agent, "Enable haxctl on this profile", "NAME"},
@@ -481,7 +654,8 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     g_autofree char *file = NULL, *url = NULL;
     g_autoptr(JsonObject) info = NULL;
     if (listing || query) {
-        info = catalog(profile ? profile : HAX_DEFAULT_PROFILE, query, argc == 2 ? argv[1] : NULL);
+        if (!profile) profile = default_app_profile();
+        info = catalog(profile, query, argc == 2 ? argv[1] : NULL);
         if (has(info, "error")) {
             g_printerr("haxchafa: %s. Try haxchafa --apps\n", str(info, "error"));
             return 2;
@@ -521,13 +695,25 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         discard_temp(temp);
         return 1;
     }
+    page.channel = desktop || page.once ? -1 : frame_channel();
+#ifdef __linux__
+    if (!desktop && page.channel < 0) g_setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", TRUE);
+#endif
     gtk_init(NULL, NULL);
     if (!desktop) {
+        inline_view = TRUE;
+#ifdef __linux__
+        // WebKit defers media loading in GtkOffscreenWindow. Use a real
+        // toplevel for the widget hierarchy, but only map its child.
+        host_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+        gtk_widget_realize(host_window);
+#else
         host_window = gtk_offscreen_window_new();
+#endif
         host_page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_container_add(GTK_CONTAINER(host_window), host_page);
     }
-    char *name = app_logins ? (profile ? profile : HAX_DEFAULT_PROFILE) : agent ? agent : "inline";
+    char *name = app_logins ? profile : agent ? agent : "inline";
     char *args[] = {"haxchafa", "--profile", name, NULL, NULL, NULL};
     int n = 3;
     if (!host_app) args[n++] = "--private";
@@ -542,6 +728,9 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
     } else if (!page.result) {
         gtk_notebook_set_show_tabs(book(), FALSE);
         gtk_widget_hide(app.bar);
+#ifdef __linux__
+        gtk_widget_map(host_page);
+#endif
         g_signal_connect(current_tab()->view, "draw", G_CALLBACK(redraw), NULL);
         if (url && web_url(url)) load_url(current_tab(), url);
         else if (url) {
@@ -557,7 +746,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         g_unix_signal_add(SIGHUP, stop, NULL);
         g_unix_signal_add(SIGTERM, stop, NULL);
         g_unix_fd_add(0, G_IO_IN|G_IO_HUP|G_IO_ERR, read_input, NULL);
-        g_timeout_add(60, tick, NULL);
+        g_timeout_add(page.channel >= 0 ? 16 : 33, tick, NULL);
         if (page.once) g_timeout_add_seconds(30, timeout_print, NULL);
         atexit(restore);
         if (tcsetattr(0, TCSAFLUSH, &raw) == 0) {
@@ -567,6 +756,10 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
             restore();
         } else page.result = 1;
 done:
+        g_clear_pointer(&page.previous, cairo_surface_destroy);
+#ifdef __linux__
+        clear_slots();
+#endif
         gtk_widget_destroy(host_window);
         haxbrowser_v1.shutdown();
     }

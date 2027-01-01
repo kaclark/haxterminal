@@ -1,4 +1,6 @@
+#define _GNU_SOURCE
 #include "term.h"
+#include "frames.h"
 #include <string.h>
 
 static Term t;
@@ -165,6 +167,39 @@ static void images(void) {
     finish();
 }
 
+#ifdef __linux__
+static void shared_images(void) {
+    start();
+    int pair[2];
+    g_assert_cmpint(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair), ==, 0);
+    t.frame_fd = pair[0];
+    int fd = memfd_create("frame-test", MFD_ALLOW_SEALING);
+    guint32 pixel = 0xff12abcd, ticket;
+    g_assert_cmpint(write(fd, &pixel, sizeof pixel), ==, sizeof pixel);
+    const char *place = "\033_Ga=T,t=h,C=1,f=32,s=1,v=1,i=5,q=2;\033\\";
+    g_assert_cmpint(frame_send(pair[1], (FrameMessage){5, 1}, fd), ==, 0);
+    feed(place);
+    g_assert_cmpuint(t.shared_frames, ==, 0);
+    g_assert_cmpint(fcntl(fd, F_ADD_SEALS, FRAME_SEALS), ==, 0);
+    g_assert_cmpint(frame_send(pair[1], (FrameMessage){5, 2}, fd), ==, 0);
+    feed("\033_Ga=T,t=h,C=1,s=2,v=1,i=5,q=2;\033\\");
+    g_assert_cmpuint(t.shared_frames, ==, 0);
+    g_assert_cmpint(frame_send(pair[1], (FrameMessage){5, 3}, fd), ==, 0);
+    close(fd);
+    feed(place);
+    g_assert_cmpuint(t.shared_frames, ==, 1);
+    Image *image = t.graphics[0].images->pdata[0];
+    g_assert_cmpmem(cairo_image_surface_get_data(image->surface), 4, &pixel, 4);
+    g_assert_cmpint(recv(pair[1], &ticket, sizeof ticket, MSG_DONTWAIT), ==, -1);
+    feed("\033_Ga=d,d=I,i=5,q=2;\033\\");
+    g_assert_cmpint(recv(pair[1], &ticket, sizeof ticket, MSG_DONTWAIT), ==, sizeof ticket);
+    g_assert_cmpuint(ticket, ==, 3);
+    finish();
+    close(pair[0]);
+    close(pair[1]);
+}
+#endif
+
 static void parser(void) {
     start();
     feed("\033[2b");
@@ -195,6 +230,9 @@ int main(int argc, char **argv) {
     g_test_add_func("/term/wrapping", wrapping);
     g_test_add_func("/term/keyboard", keyboard);
     g_test_add_func("/term/graphics", images);
+#ifdef __linux__
+    g_test_add_func("/term/shared-images", shared_images);
+#endif
     g_test_add_func("/term/pixels", pixels);
     g_test_add_func("/term/reset", reset);
     g_test_add_func("/term/parser", parser);

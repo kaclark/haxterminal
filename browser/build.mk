@@ -3,7 +3,7 @@
 ifeq ($(OS),Linux)
 override CFLAGS += -fPIC
 endif
-HOSTED := browser protocol commands settings control pwa gtk_pwa gtk_passwords
+HOSTED := browser protocol commands settings control pwa gtk_pwa gtk_passwords gtk_view
 COPIES := $(addprefix $(OBJ)/,$(addsuffix .c,$(HOSTED)) browser.h)
 $(OBJ)/host.stamp: $(addprefix src/,$(notdir $(COPIES))) $(HOST)/host.patch | $(OBJ)
 	cp $(filter src/%,$^) $(OBJ)/
@@ -15,7 +15,7 @@ $(addprefix $(OBJ)/,$(addsuffix .o,$(HOSTED))): $(OBJ)/%.o: $(OBJ)/%.c $(OBJ)/ho
 $(OBJ)/module.o: $(HOST)/module.c $(HOST)/api.h $(HOST)/build.mk $(OBJ)/host.stamp
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -I$(OBJ) -Isrc $(shell $(PKG_CONFIG) --cflags $(CORE) $(GUI)) \
 		-DWEBKIT_HELPERS='"$(shell $(PKG_CONFIG) --variable=prefix webkit2gtk-4.1)/libexec/webkit2gtk-4.1"' -c $< -o $@
-$(OBJ)/html.o: $(HOST)/html.c $(HOST)/api.h $(HOST)/build.mk $(OBJ)/host.stamp
+$(OBJ)/html.o: $(HOST)/html.c $(HOST)/../src/frames.h $(HOST)/api.h $(HOST)/build.mk $(OBJ)/host.stamp
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -I$(OBJ) -Isrc $(shell $(PKG_CONFIG) --cflags $(CORE) $(GUI)) -c $< -o $@
 hosted: $(OBJ)/html.o $(addprefix $(OBJ)/,$(addsuffix .o,$(PLATFORM) platform actions pwa filters settings session library control protocol assets module))
 ifeq ($(OS),Linux)

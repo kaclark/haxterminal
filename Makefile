@@ -37,7 +37,7 @@ endif
 
 ifneq ($(BROWSER_MODULE),)
 include vendor/chafa/build.mk
-$(BROWSER_MODULE): $(wildcard $(HAXBROWSER)/src/* $(HAXBROWSER)/assets/* browser/*) $(HAXBROWSER)/Makefile
+$(BROWSER_MODULE): $(wildcard $(HAXBROWSER)/src/* $(HAXBROWSER)/assets/* browser/*) src/frames.h $(HAXBROWSER)/Makefile
 	$(MAKE) -C "$(HAXBROWSER)" -f Makefile -f "$(CURDIR)/browser/build.mk" \
 		HOST="$(CURDIR)/browser" OBJ="$(CURDIR)/build/browser" hosted
 endif

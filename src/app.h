@@ -13,6 +13,8 @@ typedef struct {
     int fd, status;
     unsigned id;
     guint64 revision;
+    guint64 drawn_frames, drawn_serial;
+    char *gpu_name;
     GPid pid;
     bool held, selected, dragging;
     VTermPos anchor, end;

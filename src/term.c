@@ -159,7 +159,7 @@ void term_init(Term *t, const Config *cfg, VTermOutputCallback *send, void *user
     };
     static const VTermStateFallbacks fallback = {.csi = csi, .apc = graphics_apc, .osc = osc, .reset = reset};
     *t = (Term){.rows = cfg->rows, .cols = cfg->cols, .cw = 8, .ch = 16,
-                .send = send, .user = user, .capacity = cfg->scrollback};
+                .send = send, .user = user, .capacity = cfg->scrollback, .frame_fd = -1};
     t->history = g_new0(Line *, t->capacity);
     t->title = g_string_new(NULL);
     graphics_init(&t->graphics[0]);

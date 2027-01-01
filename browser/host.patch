@@ -1,13 +1,14 @@
 --- browser.h
 +++ browser.h
-@@ -19,5 +19,12 @@
+@@ -19,5 +19,13 @@
  } Window;
 
 -extern Window *win;
 +extern Window *win, *embedded;
 +extern GtkWidget *host_window, *host_page;
 +extern JsonObject *host_app;
-+extern gboolean shared_profile, app_logins;
++extern gboolean shared_profile, app_logins, inline_view;
++void host_event(GtkWidget *widget, GdkEvent *event);
 +JsonObject *inline_lookup(const char *query, const char *target);
 +static inline GtkWidget *window_root(Window *w) {
 +    return w == embedded ? host_page : w->window;
@@ -19,7 +20,7 @@
 @@ -136,4 +136,5 @@
  static void chrome(Tab *tab) {
      if (!gtk_widget_get_parent(GTK_WIDGET(tab->view))) return;
-+    if (GTK_IS_OFFSCREEN_WINDOW(owner(tab)->window)) return;
++    if (inline_view) return;
      Window *w = owner(tab);
      GtkNotebook *nb = GTK_NOTEBOOK(w->book);
 @@ -159,5 +160,5 @@
@@ -33,13 +34,13 @@
      else
          gtk_style_context_add_class(ctx, "input");
 -    gtk_widget_set_visible(app.bar, next != COMMAND);
-+    gtk_widget_set_visible(app.bar, next != COMMAND && !GTK_IS_OFFSCREEN_WINDOW(app.window));
++    gtk_widget_set_visible(app.bar, next != COMMAND && !inline_view);
      gtk_widget_set_visible(app.entry, next == COMMAND);
  }
 @@ -367,4 +368,10 @@
  static WebKitWebView *popup(WebKitWebView *view, WebKitNavigationAction *action, gpointer data) {
      (void)data;
-+    if (GTK_IS_OFFSCREEN_WINDOW(host_window)) {
++    if (inline_view) {
 +        WebKitURIRequest *request = webkit_navigation_action_get_request(action);
 +        if (webkit_navigation_action_is_user_gesture(action) && web_url(webkit_uri_request_get_uri(request)))
 +            webkit_web_view_load_request(view, request);
@@ -51,20 +52,20 @@
          WebKitResponsePolicyDecision *response_policy = WEBKIT_RESPONSE_POLICY_DECISION(decision);
          if (!webkit_response_policy_decision_is_mime_type_supported(response_policy)) {
 -            webkit_policy_decision_download(decision);
-+            if (GTK_IS_OFFSCREEN_WINDOW(host_window)) webkit_policy_decision_ignore(decision);
++            if (inline_view) webkit_policy_decision_ignore(decision);
 +            else webkit_policy_decision_download(decision);
              return TRUE;
          }
 @@ -401,4 +409,5 @@
  static gboolean script_dialog(WebKitWebView *view, WebKitScriptDialog *dialog, Tab *t) {
      (void)view;
-+    if (GTK_IS_OFFSCREEN_WINDOW(host_window)) return TRUE;
++    if (inline_view) return TRUE;
      WebKitScriptDialogType type = webkit_script_dialog_get_dialog_type(dialog);
      if (type == WEBKIT_SCRIPT_DIALOG_ALERT && eq(scoped("content.javascript.alert", uri(t)), "false"))
 @@ -411,4 +420,8 @@
  static gboolean permission(WebKitWebView *view, WebKitPermissionRequest *request, Tab *t) {
      (void)view;
-+    if (GTK_IS_OFFSCREEN_WINDOW(host_window)) {
++    if (inline_view) {
 +        webkit_permission_request_deny(request);
 +        return TRUE;
 +    }
@@ -80,7 +81,7 @@
 @@ -541,4 +554,8 @@
      tab_update(tab);
      gtk_notebook_set_tab_reorderable(book(), w, TRUE);
-+    if (GTK_IS_OFFSCREEN_WINDOW(host_window)) {
++    if (inline_view) {
 +        g_signal_connect(w, "run-file-chooser", G_CALLBACK(gtk_true), NULL);
 +        g_signal_connect(w, "context-menu", G_CALLBACK(gtk_true), NULL);
 +    }
@@ -171,7 +172,7 @@
  #else
 -    gtk_widget_show_all(app.window);
 +    gtk_widget_show_all(box);
-+    if (win != embedded || GTK_IS_OFFSCREEN_WINDOW(app.window)) gtk_widget_show(app.window);
++    if (win != embedded) gtk_widget_show(app.window);
  #endif
      mode(NORMAL);
  }
@@ -234,7 +235,7 @@
      }
      settings_context();
 -    download_init();
-+    if (GTK_IS_OFFSCREEN_WINDOW(host_window))
++    if (inline_view)
 +        g_signal_connect(browser.context, "download-started", G_CALLBACK(cancel_inline_download), NULL);
 +    else download_init();
      extensions_init();
@@ -257,7 +258,7 @@
 -    close(runtime_fd);
 -    close(fd);
 +    if (!current_tab() && !browser.quitting) {
-+        if (GTK_IS_OFFSCREEN_WINDOW(host_window)) new_tab(NULL, NULL);
++        if (inline_view) new_tab(NULL, NULL);
 +        else blank();
 +    }
 +    // The host owns the event loop. Keep both profile locks for its lifetime.
@@ -355,7 +356,7 @@
          gtk_window_set_icon_from_file(GTK_WINDOW(app.window), icon, NULL);
      refresh();
 -    gtk_window_present(GTK_WINDOW(app.window));
-+    if (!GTK_IS_OFFSCREEN_WINDOW(app.window)) gtk_window_present(GTK_WINDOW(app.window));
++    if (!inline_view) gtk_window_present(GTK_WINDOW(app.window));
      return tab;
  }
 --- gtk_passwords.c
@@ -364,14 +365,14 @@
      browser.dialog = TRUE;
      GtkWidget *dialog = gtk_message_dialog_new(
 -        GTK_WINDOW(app.window), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-+        GTK_IS_OFFSCREEN_WINDOW(app.window) ? NULL : GTK_WINDOW(app.window),
++        inline_view ? NULL : GTK_WINDOW(app.window),
 +        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
          GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "%s password for %s?", action, origin);
      gtk_window_set_title(GTK_WINDOW(dialog), "Haxbrowser Passwords");
 @@ -28,4 +29,5 @@
                             GTK_RESPONSE_OK, NULL);
      gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
-+    if (GTK_IS_OFFSCREEN_WINDOW(app.window)) gtk_window_present(GTK_WINDOW(dialog));
++    if (inline_view) gtk_window_present(GTK_WINDOW(dialog));
      gboolean approved = gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_OK;
      gtk_widget_destroy(dialog);
 @@ -69,5 +71,5 @@
@@ -391,3 +392,19 @@
 +    const char *runtime = host_runtime ? host_runtime : g_getenv("XDG_RUNTIME_DIR");
  #ifdef __APPLE__
      // Darwin's per-user temporary path can exceed sun_path for long profiles.
+--- gtk_view.c
++++ gtk_view.c
+@@ -92,5 +92,5 @@
+         if (n) e->key.hardware_keycode = keys[0].keycode;
+         gdk_event_set_device(e, gdk_seat_get_keyboard(gdk_display_get_default_seat(display)));
+-        gtk_widget_event(w, e);
++        host_event(w, e);
+         gdk_event_free(e);
+     }
+@@ -123,5 +123,5 @@
+         }
+         gdk_event_set_device(e, gdk_seat_get_pointer(seat));
+-        gtk_widget_event(w, e);
++        host_event(w, e);
+         gdk_event_free(e);
+     }
