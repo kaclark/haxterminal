@@ -2,6 +2,8 @@
 
 Build and test on the Mac. The release host stays on Linux. The installer reads one `SHA256SUMS` file from the latest [GitHub release](https://github.com/kaclark/haxterminal/releases). Each release needs **every supported platform**, including the existing Linux archives. The website's upload directory is the staging area for GitHub Releases.
 
+For first-time individual enrollment, signing certificates and notarization credentials, follow the [Apple Developer setup checklist](apple-developer-setup.md) before preparing public distribution builds.
+
 ## 1. Sync the three checkouts
 
 Use a logged-in desktop and sibling checkouts. Preserve local changes, running Hax8 sessions and the installed apps. Start in the Haxterminal checkout.
