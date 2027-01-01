@@ -1,5 +1,6 @@
 """Exercise the built image against a disposable release directory."""
 from hashlib import sha256
+from html import unescape
 from pathlib import Path
 import io
 import json
@@ -19,6 +20,22 @@ def run(*args):
     return sp.check_output(args, cwd=ROOT, text=True).strip()
 
 
+def check_termux(page):
+    html = unescape(page.decode())
+    instructions = (ROOT.parent / "termux/release.md").read_text()
+    command = next(line for line in instructions.splitlines() if line.startswith("sh install.sh --with-deps --tag "))
+    tag = command.split()[-1]
+    version = tag.removeprefix("termux-")
+    base = f"https://github.com/kaclark/haxterminal/releases/download/{tag}"
+    panel = html.split('id="get-termux"', 1)[1].split('</div>', 1)[0]
+    assert f"curl -fsSL https://gethax.piprocess.org/install.sh -o install.sh &&\n{command}" in panel
+    assert f'href="{base}/SHA256SUMS"' in panel
+    for app, prefix in (("hax8", ""), ("haxterminal", ""), ("haxbrowser", "0.3.0-")):
+        product = html.split(f'id="get-{app}"', 1)[1].split('<div popover', 1)[0]
+        assert f'href="{base}/{app}_{prefix}{version}_aarch64.deb"' in product
+        assert 'popovertarget="get-termux"' in product
+
+
 def check(directory, origin):
     def get(path):
         with urllib.request.urlopen(origin + path, timeout=5) as response:
@@ -33,6 +50,7 @@ def check(directory, origin):
     else:
         raise RuntimeError("Could not connect to server")
     assert page.count(b"No build published") == 6
+    check_termux(page)
     assert get("/client.wasm").startswith(b"\x00asm")
     manifest = json.loads(get("/suite.webmanifest"))
     for item in manifest["shortcuts"]:
@@ -70,7 +88,7 @@ def check(directory, origin):
             assert e.code == 404
         else:
             raise AssertionError(path)
-    print("Passed empty catalog, icons, WASM, six package uploads, checksums and version rollover")
+    print("Passed Termux guide and downloads, desktop catalog, icons, WASM, six package uploads, checksums and version rollover")
 
 
 if __name__ == "__main__":

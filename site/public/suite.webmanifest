@@ -5,7 +5,7 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "description": "The Hax8, Haxterminal and Haxbrowser download center and installation guide.",
+  "description": "The Hax8, Haxterminal and Haxbrowser download center and installation guide for Linux, macOS and Termux on Android.",
   "background_color": "#faf8f4",
   "theme_color": "#171717",
   "icons": [

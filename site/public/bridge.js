@@ -31,6 +31,20 @@ function openShortcut() {
 addEventListener('hashchange', openShortcut);
 openShortcut();
 
+const copyTermux = document.querySelector('#copy-termux');
+if (copyTermux && navigator.clipboard?.writeText) {
+  copyTermux.hidden = false;
+  copyTermux.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(document.querySelector('#termux-command').textContent);
+      copyTermux.textContent = 'Copied';
+    } catch {
+      copyTermux.textContent = 'Select the command to copy it manually';
+    }
+    setTimeout(() => { copyTermux.textContent = 'Copy command'; }, 3000);
+  };
+}
+
 addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   document.querySelector('#install').addEventListener('click', click => {

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Hax Suite — Hax8, Haxterminal &amp; Haxbrowser</title>
-  <meta name="description" content="Work with a coding agent in a shared terminal and browser. Get Hax8, Haxterminal and Haxbrowser for Linux and macOS.">
+  <meta name="description" content="Work with a coding agent in a shared terminal and browser. Get Hax8, Haxterminal and Haxbrowser for Linux, macOS and Termux on Android.">
   <meta name="theme-color" content="#171717">
   <link rel="manifest" href="/suite.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/mark.svg">
@@ -17,6 +17,7 @@
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
   <symbol id="download" viewBox="0 0 24 24"><path d="M12 2v13m-6-6 6 6 6-6M3 15v6h18v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
   <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="android" viewBox="0 0 24 24"><path d="M1 18a11 11 0 0 1 22 0Z"/><path d="m7 9-3-5m13 5 3-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle class="cutout" cx="7" cy="13" r="1.2"/><circle class="cutout" cx="17" cy="13" r="1.2"/></symbol>
   <symbol id="macos" viewBox="0 0 24 24"><path d="M17.3.6c.2 2.8-2.2 5.5-5 5.4-.2-2.5 2-5 5-5.4M21 8.4c-4.5 2.8-3.2 8 1 9.4-1.3 3.3-3.2 5.7-5 5.7-1.5 0-2.6-1-4.3-1-1.8 0-2.9 1-4.4 1C5 23.5 1.9 17 2 12.6c0-3.8 2.7-6.5 6-6.5 1.6 0 3.1 1 4.4 1 1.3 0 2.8-1.2 4.8-1.2 1.6 0 3 .8 3.8 2.5Z"/></symbol>
   <symbol id="linux" viewBox="0 0 24 24"><path d="M7 6a5 5 0 0 1 10 0c0 5 4 6 4 12l2 3-6 2-2-2H9l-2 2-6-2 2-3C2 13 7 11 7 6Z"/><path class="cutout" d="M9 11q3 2 6 0c1 1 4 7 0 8H9c-4-1-1-7 0-8Z"/><ellipse cx="10" cy="6" rx="1.2" ry="1.7" class="cutout"/><ellipse cx="14" cy="6" rx="1.2" ry="1.7" class="cutout"/><path class="cutout" d="m8.5 9 3.5-2 3.5 2-3.5 1.7Z"/></symbol>
 </svg>
@@ -50,7 +51,9 @@
         <p class="lead">A coding agent, a terminal, and a browser that share your workspace.</p>
         <div class="actions">
           <a href="#apps" class="primary">Explore apps <svg><use href="#arrow"/></svg></a>
-          <div class="os"><svg><use href="#linux"/></svg>Linux<span></span><svg><use href="#macos"/></svg>macOS</div>
+          <div class="os"><svg><use href="#linux"/></svg>Linux<span></span><svg><use href="#macos"/></svg>macOS<span></span>
+            <button popovertarget="get-termux"><svg aria-hidden="true"><use href="#android"/></svg>Termux</button>
+          </div>
         </div>
       </div>
     </div>
@@ -90,6 +93,12 @@
   <h2 id="t8"><img src="/hax8.svg" alt="">Get Hax8</h2>
   <p>Install Haxbrowser and browser-enabled Haxterminal first. Hax8 uses your signed-in Codex CLI and can edit files and run commands. Choose a trusted project.</p>
   <!-- hax8 -->
+  <section><h3><svg aria-hidden="true"><use href="#android"/></svg>Termux on Android</h3>
+    <div class="package">
+      <a href="https://github.com/kaclark/haxterminal/releases/download/termux-2027.01.01/hax8_2027.01.01_aarch64.deb">ARM64 .deb ↓</a>
+      <button popovertarget="get-termux">Install the suite →</button>
+    </div>
+  </section>
   <a href="https://github.com/kaclark/scribe#hax8-on-linux">Build from source ↗</a>
   <button popovertarget="guide">Install guide</button>
 </div>
@@ -98,6 +107,12 @@
   <h2 id="tt"><img src="/haxterminal.svg" alt="">Get Haxterminal</h2>
   <p>Choose the browser-enabled build for Hax8, linked browser tabs, and inline web apps.</p>
   <!-- haxterminal -->
+  <section><h3><svg aria-hidden="true"><use href="#android"/></svg>Termux on Android</h3>
+    <div class="package">
+      <a href="https://github.com/kaclark/haxterminal/releases/download/termux-2027.01.01/haxterminal_2027.01.01_aarch64.deb">ARM64 .deb ↓</a>
+      <button popovertarget="get-termux">Install the suite →</button>
+    </div>
+  </section>
   <a href="https://github.com/kaclark/haxterminal#build-and-run">Build from source ↗</a>
   <button popovertarget="guide">Install guide</button>
 </div>
@@ -106,13 +121,20 @@
   <h2 id="tb"><img src="/haxbrowser.svg" alt="">Get Haxbrowser</h2>
   <p>For use with Hax8, include the haxmcp helper. Press F8 to pause agent access before entering passwords.</p>
   <!-- haxbrowser -->
+  <section><h3><svg aria-hidden="true"><use href="#android"/></svg>Termux on Android</h3>
+    <div class="package">
+      <a href="https://github.com/kaclark/haxterminal/releases/download/termux-2027.01.01/haxbrowser_0.3.0-2027.01.01_aarch64.deb">ARM64 .deb ↓</a>
+      <button popovertarget="get-termux">Install the suite →</button>
+    </div>
+  </section>
   <a href="https://github.com/kaclark/haxbrowser#haxbrowser">Build from source ↗</a>
   <button popovertarget="guide">Install guide</button>
 </div>
 <div popover id="guide" aria-labelledby="tg" class="panel">
   <button class="close" popovertarget="guide" aria-label="Close">×</button>
   <h2 id="tg">Install guide</h2>
-  <p>Install all three apps with one command. The <a href="https://github.com/kaclark/haxterminal/blob/main/install.sh">shell installer</a> detects your OS and CPU, then checks each download against the <a href="https://github.com/kaclark/haxterminal/releases/latest">GitHub release</a> checksums.</p>
+  <button class="termux-link" popovertarget="get-termux"><svg aria-hidden="true"><use href="#android"/></svg>Termux on Android · ARM64 <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+  <p>On Linux or macOS, install all three apps with one command. The <a href="https://github.com/kaclark/haxterminal/blob/main/install.sh">shell installer</a> detects your OS and CPU, then checks each download against the <a href="https://github.com/kaclark/haxterminal/releases/latest">GitHub release</a> checksums.</p>
   <pre class="install-command"><code>curl -fsSL https://gethax.piprocess.org/install.sh | sh</code></pre>
   <p>Run as your regular user. If a matching build is unavailable, the installer stops before copying any files. For manual installation, use the steps below.</p>
   <section><h3><svg><use href="#linux"/></svg>Linux</h3>
@@ -123,10 +145,28 @@
   </section>
   <p>Sign in to the Codex CLI before opening a trusted folder in Hax8. Prompts and tool results are sent to Codex.</p>
 </div>
+<div popover id="get-termux" aria-labelledby="ta" class="panel">
+  <button class="close" popovertarget="get-termux" aria-label="Close">×</button>
+  <h2 id="ta"><svg aria-hidden="true"><use href="#android"/></svg>Termux on Android</h2>
+  <p>Run this in standard <strong>ARM64 Termux</strong> to install Hax8, Haxterminal with Haxchafa, and Haxbrowser. The installer enables the X11 repository, verifies all three packages and installs their dependencies.</p>
+  <pre class="install-command"><code id="termux-command">curl -fsSL https://gethax.piprocess.org/install.sh -o install.sh &amp;&amp;
+sh install.sh --with-deps --tag termux-2027.01.01</code></pre>
+  <button id="copy-termux" aria-live="polite" hidden>Copy command</button>
+  <section><h3>Open the apps</h3>
+    <p>Start <a href="https://github.com/termux/termux-x11">Termux:X11</a> and your Xfce4 desktop. Both require separate setup. Find Haxterminal under System, Haxbrowser under Internet and Hax8 under Development.</p>
+    <p>Try <code>haxchafa --html --demo</code> inside Haxterminal.</p>
+    <p>Hax8 needs a signed-in Codex CLI. Use trusted projects only. It can edit files and run commands without further approval.</p>
+  </section>
+  <div class="package">
+    <a href="https://github.com/kaclark/haxterminal/releases/tag/termux-2027.01.01">Release notes ↗</a>
+    <a href="https://github.com/kaclark/haxterminal/releases/download/termux-2027.01.01/SHA256SUMS">SHA256SUMS ↓</a>
+    <a href="https://github.com/kaclark/haxterminal#termux-on-android">Build from source ↗</a>
+  </div>
+</div>
 <div popover id="webapp" aria-labelledby="tw" class="panel">
   <button class="close" popovertarget="webapp" aria-label="Close">×</button>
   <h2 id="tw"><img src="/mark.svg" alt="">Install Hax Suite</h2>
-  <p>Keep this download center and guide available offline. Each desktop app installs separately.</p>
+  <p>Keep this download center and guide available offline. Install native apps separately using the install guide.</p>
   <section><h3>Chrome or Edge</h3><p>Choose Install from the address bar or the browser’s Apps menu if available.</p></section>
   <section><h3>Safari</h3><p>Choose File → Add to Dock on Mac or Share → Add to Home Screen on iPhone and iPad.</p></section>
   <p>If your browser has no install option, bookmark this page for quick access.</p>

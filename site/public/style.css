@@ -49,14 +49,16 @@ body:not(:has(#apps:target)) nav a:first-child:after,body:has(#apps:target) nav 
 .eyebrow span{height:3px;width:36px;background:var(--red)}
 h1{font-size:clamp(86px,7.45vw,128px);line-height:1.04;letter-spacing:-.043em;word-spacing:.035em;font-weight:760;margin:14px 0 19px -.042em}
 .lead{font-size:clamp(21px,1.67vw,28px);width:18em;max-width:35vw;line-height:1.38;letter-spacing:-.015em;font-weight:450}
-.actions{gap:clamp(20px,2vw,34px);margin-top:clamp(28px,2.6vw,45px)}
+.actions{gap:clamp(18px,1.4vw,28px);margin-top:clamp(28px,2.6vw,45px)}
 .primary{background:var(--ink);color:var(--paper);border-radius:5px;font-size:17px;font-weight:600;gap:22px;padding:15px 22px}
 .primary svg{transform:rotate(90deg)}
 .primary:hover{background:light-dark(#b83215,#ff825e)}
-.os{gap:7px;font-size:15px;font-weight:560}
+.os{gap:5px;font-size:14px;font-weight:560}
+.os button{display:flex;align-items:center;gap:inherit;min-height:40px}
+.os button:hover{color:var(--hover)}
 .cutout{fill:var(--paper)}
 .os svg{width:20px;height:20px}
-.os span{height:16px;width:1px;background:#aaa29a;margin:0 5px}
+.os span{height:16px;width:1px;background:#aaa29a;margin:0 3px}
 .inks{position:absolute;right:3%;bottom:6%;gap:6px;background:light-dark(#fffaf3,#222328);padding:8px 10px;box-shadow:1px 2px 5px #0004;border:1px solid #222;border-radius:3px}
 .inks button{width:20px;height:20px;border:1px solid light-dark(#0002,#fff4);background:conic-gradient(#00add4,#e00676,#ffcf04,#00add4)}
 .inks button:nth-child(2){background:#00afd4}
@@ -89,11 +91,18 @@ footer a:hover,footer button:hover,.panel a:hover,.panel button:hover{color:var(
 .panel h3{gap:8px;margin-bottom:8px;font-size:19px}
 .panel p{color:var(--text)}
 .install-command{padding:13px;color:#f8f8f8;background:light-dark(#191919,#0a0b0d);border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;font:14px/1.6 monospace}
-.panel a,.panel>button:last-child{font-weight:620;text-decoration:underline;text-underline-offset:3px}
+.os button,.panel a,.panel>button:last-child,.package button{font-weight:620;text-decoration:underline;text-underline-offset:3px}
+.termux-link,#copy-termux{padding:10px 14px;font-weight:620;border:1px solid var(--border);border-radius:4px}
+.termux-link{display:flex;align-items:center;gap:8px;width:100%;margin-bottom:18px;text-align:left}
+.termux-link svg:last-child{margin-left:auto}
+#get-termux p+p{margin-top:12px}
 .panel>button:last-child{margin-left:18px}
 .package{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;margin-top:12px}
 .package small{overflow-wrap:anywhere;color:var(--muted)}
 .sum{font-size:13px;margin-left:auto}
+@media(max-width:1400px){
+  .actions{align-items:flex-start;flex-direction:column;gap:10px;margin-top:20px}
+}
 @media(max-width:1100px){
   .wrap{width:90%}
   .art{width:88%;object-position:37% 50%}
@@ -101,7 +110,6 @@ footer a:hover,footer button:hover,.panel a:hover,.panel button:hover{color:var(
   .identity{gap:12px}
   article{padding-inline:22px}
   .lead{max-width:39vw}
-  .actions{gap:19px}
   .primary{padding:14px 18px;gap:12px}
 }
 @media(max-width:900px){
@@ -110,7 +118,6 @@ footer a:hover,footer button:hover,.panel a:hover,.panel button:hover{color:var(
   h1{font-size:9vw}
   .hero .wrap{height:390px}
   .art{object-position:26% 50%}
-  .actions{align-items:flex-start;flex-direction:column;gap:16px;margin-top:20px}
   .identity{flex-direction:column;align-items:flex-start}
   .apps{grid-template-columns:repeat(3,1fr)}
   .identity h2{font-size:25px}
@@ -130,7 +137,7 @@ footer a:hover,footer button:hover,.panel a:hover,.panel button:hover{color:var(
   .eyebrow{font-size:11px}
   h1{font-size:clamp(56px,14vw,83px);margin:10px 0}
   .lead{max-width:100%;font-size:19px}
-  .actions{flex-direction:row;align-items:center;gap:15px}
+  .actions{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 15px}
   .primary{font-size:15px;padding:13px 14px;gap:11px}
   .os{font-size:13px;gap:4px}
   .os span{margin:0 3px}
@@ -143,10 +150,11 @@ footer a:hover,footer button:hover,.panel a:hover,.panel button:hover{color:var(
   article p{margin:14px 0 18px;max-width:100%}
   article+article{border-left:0;border-top:1px solid var(--line)}
   .panel{padding:28px 22px}
+  .install-command{font-size:clamp(12px,3.25vw,14px);letter-spacing:-.025em;padding:10px}
   .panel h2{font-size:24px}
   .panel h2 img{width:38px}
   .panel>button:last-child{margin:16px 0 0;display:block}
 }
-@media(max-width:365px){.brand img{width:28px;height:28px}.brand{font-size:24px}.tools{gap:1px}.web{padding:8px;gap:6px}.actions{flex-wrap:wrap}.panel h2{font-size:20px}}
+@media(max-width:365px){.brand img{width:28px;height:28px}.brand{font-size:24px}.tools{gap:1px}.web{padding:8px;gap:6px}.panel h2{font-size:20px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media(display-mode:standalone){.web{display:none}}

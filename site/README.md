@@ -25,9 +25,11 @@ The facil.io C service renders the catalog on each request. The ink swatches run
 
 ## Install from GitHub
 
-Run `curl -fsSL https://gethax.piprocess.org/install.sh | sh` for the suite. The short address redirects to the [installer on main](../install.sh). Use `sh install.sh --dry-run` in the checkout to check availability. Run `python3 tests/installer.py` from the repository root on Linux for the offline installer tests.
+On Linux or macOS, run `curl -fsSL https://gethax.piprocess.org/install.sh | sh` for the suite. The short address redirects to the [installer on main](../install.sh). Use `sh install.sh --dry-run` in the checkout to check availability. Run `python3 tests/installer.py` from the repository root on Linux for the offline installer tests.
 
-The public catalog and GitHub Releases update separately. After uploading and verifying archives, follow the [release handoff](../docs/macbook-release.md#4-upload-to-linux-and-publish-on-github) to update `site/github-release.sha256` and push a fresh `suite-*` tag. Keep one record for each supported app, operating system and CPU. Choose ZIP for macOS installer builds. The website also accepts DMG for manual installation.
+The [ARM64 Termux guide](https://gethax.piprocess.org/#get-termux) uses the tagged installer command from the [Termux release notes](../termux/release.md). Omitting `--tag` builds from source in Termux. The three Android packages and their checksums come directly from GitHub. When publishing a new Termux release, update the tag and filenames in [index.html](public/index.html), bump the cache version in [sw.js](public/sw.js), run `python3 site/test.py` from the repository root and redeploy the site.
+
+The desktop catalog and GitHub Releases update separately. After uploading and verifying archives, follow the [release handoff](../docs/macbook-release.md#4-upload-to-linux-and-publish-on-github) to update `site/github-release.sha256` and push a fresh `suite-*` tag. Keep one record for each supported app, operating system and CPU. Choose ZIP for macOS installer builds. The website also accepts DMG for manual installation.
 
 ## Upload a release
 
