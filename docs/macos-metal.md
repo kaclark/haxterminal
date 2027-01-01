@@ -1,5 +1,7 @@
 # Inline playback on macOS
 
+For Fin gameplay with the server staying on Linux, see the [MacBook client performance handoff](fin-metal-handoff.md).
+
 Haxterminal.app uses Metal by default for inline images and video. Haxchafa shares frames with local panes automatically. Use **View → Use Metal for Inline Images and Video** to switch the current window between Metal and Cairo, including during playback. The choice lasts until the window closes. To launch with Cairo, run
 
 ```sh
