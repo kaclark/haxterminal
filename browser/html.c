@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <termios.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -26,10 +27,12 @@ static struct {
     FrameEncoder encode;
     struct termios saved;
     int cols, rows, term_rows, cw, ch, top, limit, result;
-    guint id, escape, failures, ticket;
+    guint id, escape, failures, ticket, timer;
     gboolean once, busy, paste, active, dirty, agent;
     gint64 deadline, last, motion_until;
-    int channel;
+    int channel, tab_fd;
+    gboolean hidden, suspended, muted, command, invalid;
+    char line[32];
     GString *input;
     cairo_surface_t *previous;
     int hover, pressed;
@@ -119,17 +122,46 @@ static gboolean load_local(Tab *t) {
     return TRUE;
 }
 
-static const char *buttons[] = {" Esc Shell ", " < ", " > ", " Reload "};
-static const char *button_label(guint i) {
-    static const char *compact[] = {"Esc", "<", ">", "R"};
-    return page.cols < 29 ? compact[i] : buttons[i];
+enum { BACKGROUND = 1, BACK, FORWARD, RELOAD, SUSPEND, CLOSE, PROMPT };
+
+static int tab_channel(void) {
+    const char *value = g_getenv("HAXTERMINAL_TAB_FD");
+    if (!value || g_getenv("TMUX") || g_getenv("STY") || tcgetpgrp(1) != getpgrp()) return -1;
+    char *end;
+    long fd = strtol(value, &end, 10);
+    int type;
+    socklen_t len = sizeof type;
+    struct sockaddr_storage peer;
+    socklen_t size = sizeof peer;
+    if (*end || fd < 3 || fd > G_MAXINT ||
+        getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) || type != SOCK_DGRAM ||
+        getpeername(fd, (struct sockaddr *)&peer, &size) || peer.ss_family != AF_UNIX ||
+        fcntl(fd, F_SETFD, FD_CLOEXEC)) return -1;
+    return fd;
+}
+
+static const int buttons[] = {BACKGROUND, SUSPEND, BACK, FORWARD, RELOAD, CLOSE, PROMPT};
+
+static const char *button_label(int action) {
+    static const char *labels[] = {NULL, " Esc Background ", " < ", " > ", " Reload ",
+                                   " Suspend ", " Close ", " : "};
+    static const char *compact[] = {NULL, "BG", "<", ">", "R", "Suspend", "X", ":"};
+    if (page.tab_fd < 0) {
+        if (action == BACKGROUND) return page.cols < 29 ? "Esc" : " Esc Shell ";
+        if (action == SUSPEND || action == CLOSE || action == PROMPT) return NULL;
+        return page.cols < 29 ? compact[action] : labels[action];
+    }
+    if (page.cols < 15 && action == SUSPEND) return "Z";
+    return page.cols < 58 ? compact[action] : labels[action];
 }
 
 static int button_at(int col) {
     if (col < 0 || col >= page.cols - 1) return 0;
     for (guint i = 0; i < G_N_ELEMENTS(buttons); i++) {
-        int len = strlen(button_label(i));
-        if (col < len) return i + 1;
+        const char *text = button_label(buttons[i]);
+        if (!text) continue;
+        int len = strlen(text);
+        if (col < len) return buttons[i];
         if (col == len) return 0;
         col -= len + 1;
     }
@@ -144,10 +176,17 @@ static void toolbar(Tab *t) {
     g_strcanon(label, G_CSET_A_2_Z G_CSET_a_2_z G_CSET_DIGITS ".-:", '?');
     g_autoptr(GString) bar = g_string_new(NULL);
     int remaining = page.cols - 1;
+    if (page.command) {
+        g_autofree char *prompt = g_strdup_printf(":%s_  %sbg suspend back forward reload q",
+            page.line, page.invalid ? "Unknown command | " : "");
+        g_string_append_len(bar, prompt, MIN((int)strlen(prompt), remaining));
+        remaining = 0;
+    }
     for (guint i = 0; i < G_N_ELEMENTS(buttons) && remaining > 0; i++) {
-        gboolean hover = page.hover == (int)i + 1;
+        const char *label_text = button_label(buttons[i]);
+        if (!label_text) continue;
+        gboolean hover = page.hover == buttons[i];
         if (hover) g_string_append(bar, "\033[7m");
-        const char *label_text = button_label(i);
         g_string_append_printf(bar, "%.*s", remaining, label_text);
         if (hover) g_string_append(bar, "\033[27m");
         remaining -= strlen(label_text);
@@ -295,7 +334,7 @@ static void captured(GObject *source, GAsyncResult *res, gpointer data) {
         return;
     }
     page.failures = 0;
-    if (!t || t->view != source || !page.top) goto done;
+    if (!t || t->view != source || !page.top || page.hidden) goto done;
     struct winsize size;
     if (resized || ioctl(0, TIOCGWINSZ, &size) || size_changed(size)) goto done;
     int w = cairo_image_surface_get_width(surface), h = cairo_image_surface_get_height(surface);
@@ -324,6 +363,86 @@ static gboolean redraw(GtkWidget *view, cairo_t *cr, gpointer data) {
     (void)view; (void)cr; (void)data;
     if (!page.busy) page.dirty = TRUE;
     return FALSE;
+}
+
+// A cross-origin player owns its own DOM. Each frame tracks its own media
+// in an isolated world. Only the suspend/resume signal crosses frame boundaries.
+void inline_media(WebKitUserContentManager *manager) {
+    if (page.tab_fd < 0) return;
+    static const char code[] =
+        "(() => {"
+        " const playing = new Set();"
+        " function hold(m) {"
+        "   if (m instanceof HTMLMediaElement && !m.paused && !m.ended) { playing.add(m); m.pause() }"
+        " }"
+        " const onplay = e => hold(e.target);"
+        " function change(suspend) {"
+        "   if (suspend) {"
+        "     document.addEventListener('play', onplay, true);"
+        "     document.querySelectorAll('audio,video').forEach(hold);"
+        "   } else {"
+        "     document.removeEventListener('play', onplay, true);"
+        "     for (const m of playing) if (m.isConnected && m.paused && !m.ended)"
+        "       m.play().catch(() => {});"
+        "     playing.clear();"
+        "   }"
+        "   for (let i = 0; i < frames.length; i++)"
+        "     frames[i].postMessage(suspend ? 'haxterminal:suspend' : 'haxterminal:resume', '*');"
+        " }"
+        " if (self === top) globalThis.haxTerminalMedia = change;"
+        " else addEventListener('message', e => {"
+        "   if (!e.isTrusted || e.source !== parent) return;"
+        "   if (e.data === 'haxterminal:suspend') change(true);"
+        "   if (e.data === 'haxterminal:resume') change(false);"
+        " });"
+        "})()";
+    WebKitUserScript *script = webkit_user_script_new_for_world(code, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, "haxterminal.media", NULL, NULL);
+    webkit_user_content_manager_add_script(manager, script);
+    webkit_user_script_unref(script);
+}
+
+static void suspend_media(Tab *t, gboolean suspend) {
+    const char *js = suspend ? "haxTerminalMedia(true)" : "haxTerminalMedia(false)";
+    if (suspend) page.muted = webkit_web_view_get_is_muted(t->view);
+    webkit_web_view_set_is_muted(t->view, suspend || page.muted);
+    webkit_web_view_evaluate_javascript(t->view, js, -1, "haxterminal.media", NULL, NULL, NULL, NULL);
+    if (suspend) gtk_widget_unmap(GTK_WIDGET(t->view));
+    else gtk_widget_map(GTK_WIDGET(t->view));
+}
+
+static gboolean tick(gpointer data);
+
+static void background(Tab *t, gboolean suspend) {
+    if (page.hidden) return;
+    if (page.tab_fd < 0) { stop(NULL); return; }
+    const char *name = host_app ? str(host_app, "keyword") : "web";
+    g_autofree char *message = g_strdup_printf("%c%s", suspend ? 'S' : 'B', name);
+    if (send(page.tab_fd, message, strlen(message), MSG_DONTWAIT) < 0) return;
+    g_source_remove(page.timer);
+    page.timer = 0;
+    page.hidden = TRUE;
+    page.suspended = suspend;
+    if (suspend) suspend_media(t, TRUE);
+}
+
+static gboolean resume_tab(int fd, GIOCondition cond, gpointer data) {
+    (void)data;
+    char action;
+    if (cond & (G_IO_HUP | G_IO_ERR) || recv(fd, &action, 1, MSG_DONTWAIT) != 1)
+        return G_SOURCE_REMOVE;
+    if (action == 'R' && page.hidden) {
+        Tab *t = current_tab();
+        if (!t) return stop(NULL);
+        if (page.suspended) suspend_media(t, FALSE);
+        page.hidden = page.suspended = FALSE;
+        page.hover = page.pressed = 0;
+        page.dirty = TRUE;
+        page.deadline = g_get_monotonic_time() + 3000000;
+        g_clear_pointer(&page.status, g_free);
+        page.timer = g_timeout_add(page.channel >= 0 ? 16 : 33, tick, NULL);
+    }
+    return G_SOURCE_CONTINUE;
 }
 
 static gboolean tick(gpointer data) {
@@ -396,8 +515,66 @@ void host_event(GtkWidget *widget, GdkEvent *event) {
     gtk_widget_event(widget, event);
 }
 
+static void perform(Tab *t, int action) {
+    page.command = action == PROMPT;
+    page.invalid = FALSE;
+    page.line[0] = 0;
+    switch (action) {
+    case BACKGROUND: background(t, FALSE); break;
+    case SUSPEND: background(t, TRUE); break;
+    case BACK: view_back(t); break;
+    case FORWARD: view_forward(t); break;
+    case RELOAD:
+        if (page.local_url && eq(uri(t), page.local_url)) {
+            if (!load_local(t)) { page.result = 1; stop(NULL); }
+        } else view_reload(t);
+        break;
+    case CLOSE: stop(NULL); break;
+    }
+    if (!page.hidden) toolbar(t);
+}
+
+static void command_key(Tab *t, gunichar c) {
+    static const struct { const char *name; int action; } commands[] = {
+        {"bg", BACKGROUND}, {"background", BACKGROUND}, {"shell", BACKGROUND},
+        {"suspend", SUSPEND}, {"sus", SUSPEND}, {"back", BACK}, {"forward", FORWARD},
+        {"reload", RELOAD}, {"q", CLOSE}, {"quit", CLOSE}, {"close", CLOSE}
+    };
+    size_t n = strlen(page.line);
+    page.invalid = FALSE;
+    if (c == '\r' || c == '\n') {
+        for (guint i = 0; i < G_N_ELEMENTS(commands); i++)
+            if (eq(page.line, commands[i].name)) {
+                perform(t, commands[i].action);
+                return;
+            }
+        page.invalid = TRUE;
+    } else if (c == 127 || c == 8) {
+        if (n) page.line[n-1] = 0;
+        else page.command = FALSE;
+    } else if (c == 21) page.line[0] = 0; // Ctrl+U
+    else if (c == 3 || c == 27) page.command = FALSE;
+    else if (c >= 32 && c < 127 && n < sizeof page.line - 1) {
+        page.line[n] = c;
+        page.line[n+1] = 0;
+    }
+    toolbar(t);
+}
+
+// A lone Esc is deferred to distinguish it from a split CSI sequence.
+static gboolean escape_key(gpointer data) {
+    (void)data;
+    page.escape = 0;
+    g_string_truncate(page.input, 0);
+    Tab *t = current_tab();
+    if (!t) return stop(NULL);
+    if (page.command) command_key(t, 27);
+    else perform(t, BACKGROUND);
+    return G_SOURCE_REMOVE;
+}
+
 static void pointer(Tab *t, int code, int x, int y, gboolean release) {
-    if (!page.top || page.once || resized) return;
+    if (!page.top || page.once || resized || page.hidden || page.command) return;
     x--;
     y -= 1 + (page.top-1)*page.ch;
     int width = page.cols*page.cw, height = page.rows*page.ch;
@@ -413,14 +590,7 @@ static void pointer(Tab *t, int code, int x, int y, gboolean release) {
             int pressed = page.pressed;
             page.pressed = 0;
             if (hover == pressed) {
-                if (hover == 1) stop(NULL);
-                if (hover == 2) view_back(t);
-                if (hover == 3) view_forward(t);
-                if (hover == 4) {
-                    if (page.local_url && eq(uri(t), page.local_url)) {
-                        if (!load_local(t)) { page.result = 1; stop(NULL); }
-                    } else view_reload(t);
-                }
+                perform(t, hover);
             }
             return;
         }
@@ -474,6 +644,7 @@ static void sequence(Tab *t, const char *s) {
         page.dirty = TRUE;
     } else if (eq(s, "200~")) page.paste = TRUE;
     else if (eq(s, "201~")) page.paste = FALSE;
+    else if (page.command || page.hidden) return;
     else if (eq(s, "19~") && page.agent) toggle_agent();
     else {
         static const char *keys[][2] = {{"A","Up"},{"B","Down"},{"C","Right"},{"D","Left"},
@@ -510,15 +681,21 @@ static gboolean read_input(int fd, GIOCondition cond, gpointer data) {
                 }
             }
             g_autofree char *text = g_utf8_make_valid(s, n);
-            webkit_web_view_execute_editing_command_with_argument(t->view, "InsertText", text);
+            if (!page.command && !page.hidden)
+                webkit_web_view_execute_editing_command_with_argument(t->view, "InsertText", text);
             page.dirty = TRUE;
             pos += n;
             continue;
         }
-        if (*s == 3) return stop(NULL);
+        if (*s == 3 && !page.command) return stop(NULL);
         if (*s == 27) {
-            if (left == 1) { page.escape = g_timeout_add(35, stop, NULL); break; }
-            if (s[1] != '[' && s[1] != 'O') return stop(NULL);
+            if (left == 1) { page.escape = g_timeout_add(35, escape_key, NULL); break; }
+            if (s[1] != '[' && s[1] != 'O') {
+                if (page.command) command_key(t, 27);
+                else perform(t, BACKGROUND);
+                pos++;
+                continue;
+            }
             gsize i = 2;
             while (i < left && i < 64 && s[i] >= ' ' && s[i] <= '?') i++;
             if (i == left && i < 64) break;
@@ -532,6 +709,12 @@ static gboolean read_input(int fd, GIOCondition cond, gpointer data) {
             if (c == (gunichar)-2 && *s) break;
             if (c == (gunichar)-1 || !*s) { pos++; continue; }
             pos += g_utf8_next_char(s) - s;
+            if (page.hidden) continue;
+            if (page.command) { command_key(t, c); continue; }
+            if (page.tab_fd >= 0) {
+                if ((c == ':' && app.mode == NORMAL) || c == 15) { perform(t, PROMPT); continue; }
+                if (c == 26) { perform(t, SUSPEND); continue; }
+            }
             if (c == '\r' || c == '\n') view_press(t, "Return");
             else if (c == '\t') view_press(t, "Tab");
             else if (c == 127 || c == 8) view_press(t, "BackSpace");
@@ -695,6 +878,7 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         discard_temp(temp);
         return 1;
     }
+    page.tab_fd = desktop || page.once ? -1 : tab_channel();
     page.channel = desktop || page.once ? -1 : frame_channel();
 #ifdef __linux__
     if (!desktop && page.channel < 0) g_setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", TRUE);
@@ -745,8 +929,9 @@ int hax_html_v1(int argc, char **argv, FrameEncoder encode_frame) {
         signal(SIGWINCH, window_changed);
         g_unix_signal_add(SIGHUP, stop, NULL);
         g_unix_signal_add(SIGTERM, stop, NULL);
+        if (page.tab_fd >= 0) g_unix_fd_add(page.tab_fd, G_IO_IN|G_IO_HUP|G_IO_ERR, resume_tab, NULL);
         g_unix_fd_add(0, G_IO_IN|G_IO_HUP|G_IO_ERR, read_input, NULL);
-        g_timeout_add(page.channel >= 0 ? 16 : 33, tick, NULL);
+        page.timer = g_timeout_add(page.channel >= 0 ? 16 : 33, tick, NULL);
         if (page.once) g_timeout_add_seconds(30, timeout_print, NULL);
         atexit(restore);
         if (tcsetattr(0, TCSAFLUSH, &raw) == 0) {

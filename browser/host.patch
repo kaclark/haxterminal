@@ -1,6 +1,6 @@
 --- browser.h
 +++ browser.h
-@@ -19,5 +19,13 @@
+@@ -19,5 +19,14 @@
  } Window;
 
 -extern Window *win;
@@ -8,6 +8,7 @@
 +extern GtkWidget *host_window, *host_page;
 +extern JsonObject *host_app;
 +extern gboolean shared_profile, app_logins, inline_view;
++void inline_media(WebKitUserContentManager *manager);
 +void host_event(GtkWidget *widget, GdkEvent *event);
 +JsonObject *inline_lookup(const char *query, const char *target);
 +static inline GtkWidget *window_root(Window *w) {
@@ -78,10 +79,11 @@
 +            gtk_widget_destroy(window_root(owner(tab)));
              return;
          }
-@@ -541,4 +554,8 @@
+@@ -541,4 +554,9 @@
      tab_update(tab);
      gtk_notebook_set_tab_reorderable(book(), w, TRUE);
 +    if (inline_view) {
++        inline_media(manager);
 +        g_signal_connect(w, "run-file-chooser", G_CALLBACK(gtk_true), NULL);
 +        g_signal_connect(w, "context-menu", G_CALLBACK(gtk_true), NULL);
 +    }

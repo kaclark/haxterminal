@@ -67,6 +67,7 @@ static gboolean readable(int fd, GIOCondition cond, gpointer data) {
         }
     }
     p->revision++;
+    if (!p->term.mouse) g_clear_pointer(&p->background_title, g_free);
     update_title(p);
     pane_redraw(p);
     if (done) p->read_id = 0;
@@ -95,7 +96,62 @@ static void reap(GPid pid, int status, gpointer data) {
     g_spawn_close_pid(pid);
 }
 
+// Only a local child with the inherited socket can request a shell tab.
+// Never interpret a page title or escape sequence as a request to spawn.
+void pty_resume(Pane *p) {
+    if (!p->background_title) return;
+    send(p->tab_fd, "R", 1, MSG_DONTWAIT);
+    g_clear_pointer(&p->background_title, g_free);
+}
+
+static gboolean tab_request(int fd, GIOCondition cond, gpointer data) {
+    Pane *p = data;
+    if (cond & (G_IO_HUP | G_IO_ERR)) {
+        p->tab_watch = 0;
+        return G_SOURCE_REMOVE;
+    }
+    char request[51];
+    ssize_t n = recv(fd, request, sizeof request, MSG_DONTWAIT);
+    if (n < 2 || n > 49 || (*request != 'B' && *request != 'S')) return G_SOURCE_CONTINUE;
+    request[n] = 0;
+    const char *name = request + 1;
+    if (strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789-") != (size_t)n-1)
+        return G_SOURCE_CONTINUE;
+    if (p->background_title) return G_SOURCE_CONTINUE;
+    // The user may already have switched away while the request was in flight.
+    if (app.active == p) {
+        Pane *shell = NULL;
+        for (GList *it = app.panes; it; it = it->next) {
+            Pane *candidate = it->data;
+            if (candidate->id == p->shell_id && candidate->fd >= 0 &&
+                tcgetpgrp(candidate->fd) == candidate->pid &&
+                !candidate->background_title && !candidate->term.mouse && !candidate->term.alt)
+                shell = candidate;
+        }
+        GtkNotebook *tabs = GTK_NOTEBOOK(app.tabs);
+        if (shell) {
+            gtk_notebook_set_current_page(tabs, gtk_notebook_page_num(tabs, shell->page));
+            focus_pane(shell);
+        } else {
+            shell = new_pane(true, 0, NULL);
+            if (shell) {
+                p->shell_id = shell->id;
+                gtk_notebook_reorder_child(tabs, shell->page, gtk_notebook_page_num(tabs, p->page)+1);
+            }
+        }
+    }
+    p->background_title = *request == 'S' ? g_strdup_printf("[Suspended] %s", name) : g_strdup(name);
+    if (app.active == p) pty_resume(p);
+    update_title(p);
+    return G_SOURCE_CONTINUE;
+}
+
 void pty_close(Pane *p) {
+    if (p->tab_watch) g_source_remove(p->tab_watch);
+    p->tab_watch = 0;
+    if (p->tab_fd >= 0) close(p->tab_fd);
+    p->tab_fd = -1;
+    g_clear_pointer(&p->background_title, g_free);
     if (p->term.frame_fd >= 0) close(p->term.frame_fd);
     p->term.frame_fd = -1;
     if (p->read_id) g_source_remove(p->read_id);
@@ -139,6 +195,14 @@ bool pty_start(Pane *p, char **cmd) {
     env = g_environ_unsetenv(env, "KITTY_WINDOW_ID");
     env = g_environ_unsetenv(env, "LINES");
     env = g_environ_unsetenv(env, "COLUMNS");
+    env = g_environ_unsetenv(env, "HAXTERMINAL_TAB_FD");
+    int tabs[2] = {-1, -1};
+    if (!app.headless && socketpair(AF_UNIX, SOCK_DGRAM, 0, tabs) == 0) {
+        p->tab_fd = tabs[0];
+        fcntl(p->tab_fd, F_SETFD, FD_CLOEXEC);
+        g_autofree char *value = g_strdup_printf("%d", tabs[1]);
+        env = g_environ_setenv(env, "HAXTERMINAL_TAB_FD", value, TRUE);
+    }
     env = g_environ_unsetenv(env, "HAXTERMINAL_FRAME_FD");
 #ifdef __linux__
     // A private channel per PTY for frame handles and release notifications.
@@ -175,6 +239,7 @@ bool pty_start(Pane *p, char **cmd) {
         _exit(127);
     }
     int err = errno;
+    if (tabs[1] >= 0) close(tabs[1]);
 #ifdef __linux__
     if (sender >= 0) close(sender);
 #endif
@@ -187,6 +252,8 @@ bool pty_start(Pane *p, char **cmd) {
     fcntl(p->fd, F_SETFD, FD_CLOEXEC);
     fcntl(p->fd, F_SETFL, O_NONBLOCK);
     p->queue = g_byte_array_new();
+    if (p->tab_fd >= 0)
+        p->tab_watch = g_unix_fd_add(p->tab_fd, G_IO_IN | G_IO_ERR | G_IO_HUP, tab_request, p);
     p->read_id = g_unix_fd_add_full(G_PRIORITY_DEFAULT_IDLE, p->fd, G_IO_IN | G_IO_HUP | G_IO_ERR, readable, p, NULL);
     p->child_id = g_child_watch_add(p->pid, exited, p);
     return true;

@@ -43,7 +43,9 @@ haxctl --profile report screenshot
 haxctl --profile report handoff
 ```
 
-Use `haxmcp --profile report` for MCP. Choose an unused profile name. **F8** pauses or resumes sharing for that page. The inline browser uses a temporary private profile, separate from the ⌘B tab. Without `--agent` the inline page keeps browser control paused. A terminal session with agent access still exposes its rendered pixels and PTY input. Use `terminal_click` for a cell-centre click in the terminal or Haxbrowser's own controls for DOM targets. **Esc** ends the inline session.
+Use `haxmcp --profile report` for MCP. Choose an unused profile name. **F8** pauses or resumes sharing for that page. The inline browser uses a temporary private profile, separate from the ⌘B tab. Without `--agent` the inline page keeps browser control paused. A terminal session with agent access still exposes its rendered pixels and PTY input. Use `terminal_click` for a cell-centre click in the terminal or Haxbrowser's own controls for DOM targets. **Ctrl+C** ends the inline session.
+
+In a graphical Haxterminal with the [inline tab controls](../README.md#switch-between-an-inline-page-and-the-shell), **Esc** backgrounds the page and **Ctrl+Z** suspends playback. Both switch the active pane to a shell. The original pane has a `background` label in `list` and `status` until focused. Use `haxterminal ctl --pane ID focus` to return. These actions leave agent access unchanged. In a headless session the **Esc Shell** action still exits.
 
 ## Connect an MCP host
 

@@ -83,9 +83,29 @@ haxchafa --html --rows 18 http://localhost:3000/
 haxchafa --html --print ./report.html
 ```
 
-The demo runs locally. Hover over a preset, drag the density slider or move over the canvas. Click the plot to hold it. **Esc**, **Ctrl+C** or the **Esc Shell** button stops the app and leaves its last frame above the prompt. Use `--print` to return after one viewport snapshot at page load. Apps that fetch data after load may need interactive mode.
+The demo runs locally. Hover over a preset, drag the density slider or move over the canvas. Click the plot to hold it. Use `--print` to return after one viewport snapshot at page load. Apps that fetch data after load may need interactive mode.
 
-Inline pages and PWAs fill the pane down to a one-row toolbar. Resize the window or drag a split divider to reflow the live page. Narrow panes use **Esc | < | > | R** for shell, back, forward and reload. Use `--rows N` to cap the page height. The page shrinks to fit smaller panes and grows back up to that limit.
+Inline pages and PWAs fill the pane down to a one-row toolbar. Resize the window or drag a split divider to reflow the live page. Use `--rows N` to cap the page height. The page shrinks to fit smaller panes and grows back up to that limit.
+
+### Switch between an inline page and the shell
+
+In a new Haxterminal window, look for **Esc Background** and **Suspend**. Both leave the page running in its original tab and switch to a shell tab. Haxterminal reuses that shell when available. **Click the app tab at the bottom to return**, or use **Ctrl+Shift+Left** for the previous tab. Suspended tabs are marked **[Suspended]** and resume when selected.
+
+| Toolbar | Key | Command | Effect |
+| --- | --- | --- | --- |
+| Background | Esc | `:bg` or `:background` | Keep playback running and stop sending hidden frames |
+| Suspend | Ctrl+Z | `:suspend` or `:sus` | Mute the view, pause accessible media and stop drawing until you return |
+| < / > | | `:back` / `:forward` | Navigate the page history |
+| Reload | | `:reload` | Reload the page |
+| Close | Ctrl+C | `:q` or `:close` | End the inline session and return to its original shell |
+
+Type **:** outside a text field or click **:** to open the command line. **Ctrl+O** also opens it while editing a form. Press **Enter** to run, **Ctrl+U** to clear or **Esc** to cancel. Narrow panes abbreviate Background as **BG**, Suspend as **Z** at the smallest widths and Close as **X**.
+
+Suspension preserves the document and asks each embedded frame to pause its own audio and video. Only media that was playing is asked to resume. Scripts and network activity can continue. Custom players may advance while muted, and some sites require another click to play. Both modes retain the app's profile lock. To release it, return to the tab and close the app.
+
+If the toolbar says **Esc Shell**, Esc still exits. This applies to older windows, headless sessions and other terminals without a direct Haxterminal tab connection.
+
+### Rendering and input
 
 This is a foreground command. A private Haxbrowser WebKit view runs the page and its JavaScript offscreen. On Linux, a local Haxterminal and Haxchafa exchange reusable shared buffers and update one image placement. The OpenGL renderer reuses its texture. Other terminals and one-shot output use the Kitty image stream. Set `HAXCHAFA_STREAM=1` to force that fallback. Pixel mouse reporting (SGR 1016) carries motion, drag, click and scroll events back to WebKit. Type into focused controls or paste with **⌘V** on macOS or **Ctrl+Shift+V** on Linux. The bottom strip has back, forward and reload controls. Resize the pane to change the viewport. Use a direct PTY with an interactive stdin and stdout.
 
@@ -121,7 +141,7 @@ The paired desktop window runs the bundled Haxbrowser UI. Both views of the inli
 
 **Saved passwords** use the catalog profile and exact origin through Haxbrowser’s macOS Keychain or Linux Secret Service integration. Focus a compatible login field to fill and submit the form yourself. Review any macOS access prompt and Haxbrowser’s Save or Update dialog. Persistent cookies and local storage survive relaunch subject to the site’s expiration rules. Session-only cookies can expire at exit.
 
-Use a regular terminal without agent control to sign in. Interactive PWAs clear their image on exit. **Esc** or **Ctrl+C** returns to the shell. A one-shot `--print` keeps its snapshot. Saved logins are disabled for inline agent sessions and one-shot output. An enabled agent can still see signed-in site content. Shared and desktop modes reject `--agent`, `--print` and terminals marked as agent-controlled.
+Use a regular terminal without agent control to sign in. Interactive PWAs clear their image on exit. Use **Ctrl+C** to exit or [switch to a shell tab](#switch-between-an-inline-page-and-the-shell) to keep the app open. A one-shot `--print` keeps its snapshot. Saved logins are disabled for inline agent sessions and one-shot output. An enabled agent can still see signed-in site content. Shared and desktop modes reject `--agent`, `--print` and terminals marked as agent-controlled.
 
 ## Browser tab
 

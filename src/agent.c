@@ -50,6 +50,7 @@ static void describe(JsonObject *o, Pane *p) {
         gtk_notebook_page_num(GTK_NOTEBOOK(app.tabs),p->page)+1);
     json_object_set_boolean_member(o,"active",app.active==p);
     json_object_set_string_member(o,"title",title);
+    if (p->background_title) json_object_set_string_member(o,"background",p->background_title);
     json_object_set_int_member(o,"pid",p->pid);
     json_object_set_boolean_member(o,"running",p->pid>0);
     if (!p->pid) json_object_set_int_member(o,"exit_code",p->status);

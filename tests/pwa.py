@@ -13,11 +13,39 @@ import time
 
 class Site(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/reader/video.webm":
+            clip = (tmp/"video.webm").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "video/webm")
+            self.send_header("Content-Length", str(len(clip)))
+            self.end_headers()
+            self.wfile.write(clip)
+            return
         signed_in = "test_session=demo" in self.headers.get("Cookie", "")
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
-        if signed_in:
+        if self.path == "/reader/embed":
+            self.wfile.write(b"""<style>body{margin:0}button{width:150px;height:50px}</style>
+              <button onclick="movie.play()">Embedded player</button>
+              <video id="movie" muted playsinline src="video.webm"></video>
+              <script>
+                const movie=document.querySelector('video');
+                for (const eventName of ['playing','pause']) movie.addEventListener(eventName,
+                  () => parent.postMessage(movie.paused?'embed paused':'embed playing','*'));
+              </script>""")
+        elif self.path == "/reader/player":
+            self.wfile.write(b"""<style>body{margin:0}button,input{width:150px;height:52px}</style>
+              <button onclick="clip.play()">Play</button><input oninput="out.textContent=this.value">
+              <iframe style="position:absolute;left:0;top:64px;border:0" src="%s"></iframe>
+              <p id="out"></p><p id="embedded"></p><video id="clip" muted playsinline src="video.webm"></video>
+              <script>
+                addEventListener('message',e => document.querySelector('#embedded').textContent=e.data);
+                const clip=document.querySelector('video');
+                for (const name of ['timeupdate','play','pause']) clip.addEventListener(name,
+                  () => document.title=(clip.paused?'paused':'playing')+' '+clip.currentTime);
+              </script>""" % embed_url.encode())
+        elif signed_in:
             self.wfile.write(b"<h1>Welcome back</h1>")
         else:
             self.wfile.write(b"""<form method=post><input name=user autofocus>
@@ -78,6 +106,74 @@ def leave():
     raise AssertionError("Did not return to shell")
 
 
+def test_tabs():
+    def until(check):
+        for _ in range(120):
+            if check():
+                return
+            time.sleep(.05)
+        raise AssertionError((check.__code__.co_firstlineno, ctl("list"), web("tabs")))
+
+    def clock():
+        title = web("tabs")["tabs"][0]["title"].split()
+        return (title[0], float(title[1])) if len(title) == 2 else ("loading", 0)
+
+    def check_hidden(label):
+        until(lambda: not ctl("status")["mouse"])
+        panes = ctl("list")["panes"]
+        assert len(panes) == 2 and panes[0]["background"] == label, panes
+        assert panes[1]["active"] and panes[0]["mouse"]
+        return panes[0]["image_frames"]
+
+    def resume():
+        ctl("--pane", "1", "focus")
+        until(lambda: ctl("status")["mouse"] and "background" not in ctl("status"))
+        ctl("wait", "Esc Background", "4000")
+
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "testsrc2=size=160x90:rate=10:duration=25", "-c:v", "libvpx",
+                    str(tmp/"video.webm")], check=True)
+    until(lambda: (tmp/"run/haxterminal/default.sock").exists())
+    ctl("run", "haxchafa --app reader --agent pwatest /reader/player")
+    ctl("wait", "PWA reader", "10000")
+    web("wait", text="Play")
+    ctl("click", "20", "1")
+    ctl("send", "edit")
+    web("wait", text="edit")
+    ctl("send", ":test")
+    web("wait", text="edit:test")
+    ctl("click", "4", "1")
+    until(lambda: clock()[1] > .3)
+    ctl("click", "4", str(85 // ctl("status")["cell_height"]))
+    web("wait", text="embed playing")
+    ctl("click", "5", str(ctl("status")["cursor_row"]))
+    frames = check_hidden("reader")
+    start = clock()[1]
+    until(lambda: clock()[1] > start+.5)
+    assert ctl("--pane", "1", "status")["image_frames"] == frames
+    ctl("run", "printf 'live-%s\\n' shell")
+    ctl("wait", "live-shell", "2000")
+    resume()
+    ctl("send", ":suspend\r")
+    check_hidden("[Suspended] reader")
+    until(lambda: clock()[0] == "paused")
+    web("wait", text="embed paused")
+    paused = clock()
+    time.sleep(.8)
+    assert clock() == paused
+    resume()
+    until(lambda: clock()[1] > paused[1]+.3)
+    web("wait", text="embed playing")
+    web("wait", text="edit:test")
+    ctl("send", ":bg\r")
+    check_hidden("reader")
+    ctl("wait", "live-shell", "2000")
+    resume()
+    ctl("key", "ctrl+c")
+    until(lambda: not ctl("status")["mouse"] and not (tmp/"run/haxbrowser/pwatest.sock").exists())
+    print("PWA background playback, suspend, shell reuse, command line and resume passed")
+
+
 term = Path(sys.argv[1]).resolve()
 chafa = term.with_name("haxchafa") if sys.platform == "darwin" else "haxchafa"
 with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.0.0.1", 0), Site) as http:
@@ -130,4 +226,17 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
     finally:
         server.terminate()
         server.wait(timeout=8)
+    if sys.platform.startswith("linux"):
+        server = subprocess.Popen([term, "--agent", "-c", "NONE", "-d", root, "/bin/sh"])
+        try:
+            with ThreadingHTTPServer(("127.0.0.1", 0), Site) as child:
+                embed_url = f"http://127.0.0.1:{child.server_port}/reader/embed"
+                threading.Thread(target=child.serve_forever, daemon=True).start()
+                try:
+                    test_tabs()
+                finally:
+                    child.shutdown()
+        finally:
+            server.terminate()
+            server.wait(timeout=8)
 print("PWA registration, scope, live resizing, login, persistent cookie and shell return passed")

@@ -38,7 +38,7 @@ def exercise():
     wait(lambda: sum(n for n, (r, g, b) in ImageGrab.grab().getcolors(2000000)
                      if g > 180 and b > 130 and r < 165) > 500)
     ctl("run", "clear && haxchafa --html tests/inline.html")
-    ctl("wait", "Esc Shell", "10000")
+    ctl("wait", "Esc Background", "10000")
     st = ctl("status")
     left = top = st["padding"]
     for width, height in [(538, 308), (934, 632)]:
@@ -54,6 +54,29 @@ def exercise():
     x("click", 1)
     wait(lambda: ImageGrab.grab().getpixel((left + 310, top + 110)) == (0, 255, 170))
     x("key", "Escape")
+    wait(lambda: not ctl("status")["mouse"])
+    assert ctl("list")["panes"][0]["background"] == "web"
+    x("key", "ctrl+shift+Left")
+    wait(lambda: ctl("status")["mouse"])
+    wait(lambda: ImageGrab.grab().getpixel((left + 310, top + 110)) == (0, 255, 170))
+    ctl("send", ":sus")
+    ctl("wait", ":sus_", "2000")
+    x("key", "Escape")
+    wait(lambda: ":sus_" not in ctl("read")["text"])
+    assert ctl("status")["mouse"]
+    # The new tab strip moves the toolbar, so use the new viewport.
+    state = ctl("status")
+    bottom = top + state["cursor_row"] * state["cell_height"]
+    x("mousemove", "--window", win, left + 19*st["cell_width"], bottom + 3)
+    x("click", 1)
+    wait(lambda: not ctl("status")["mouse"])
+    assert ctl("list")["panes"][0]["background"] == "[Suspended] web"
+    assert len(ctl("list")["panes"]) == 2
+    x("mousemove", "--window", win, 55, height - 12)
+    x("click", 1)
+    wait(lambda: ctl("status")["mouse"])
+    wait(lambda: ImageGrab.grab().getpixel((left + 310, top + 110)) == (0, 255, 170))
+    ctl("send", ":q\r")
     wait(lambda: not ctl("status")["mouse"])
     x("key", "ctrl+shift+b")
     wait(lambda: ctl("list").get("browser", {}).get("active"))

@@ -18,8 +18,9 @@ void update_title(Pane *p) {
     g_autofree char *valid = g_utf8_make_valid(text, -1);
     g_autofree char *title = p->held && p->fd < 0 ? g_strconcat(valid, " [exited]", NULL) : g_strdup(valid);
     GtkWidget *label = gtk_notebook_get_tab_label(GTK_NOTEBOOK(app.tabs), p->page);
-    if (label && strcmp(gtk_label_get_text(GTK_LABEL(label)), title))
-        gtk_label_set_text(GTK_LABEL(label), title);
+    const char *tab_title = p->background_title ? p->background_title : title;
+    if (label && strcmp(gtk_label_get_text(GTK_LABEL(label)), tab_title))
+        gtk_label_set_text(GTK_LABEL(label), tab_title);
     if (p == app.active && g_strcmp0(gtk_window_get_title(GTK_WINDOW(app.window)), title))
         gtk_window_set_title(GTK_WINDOW(app.window), title);
 }
@@ -29,6 +30,7 @@ void focus_pane(Pane *p) {
     Pane *old = app.active;
     app.active = p;
     if (app.headless) return;
+    pty_resume(p);
     g_object_set_data(G_OBJECT(p->page), "focus", p);
     if (old && old != p) gtk_widget_queue_draw(old->box);
     gtk_widget_grab_focus(p->box);
@@ -169,7 +171,7 @@ static void attach_widgets(Pane *p, bool tab, GtkOrientation orientation) {
 
 Pane *new_pane(bool tab, GtkOrientation orientation, char **cmd) {
     Pane *p = g_new0(Pane, 1);
-    p->fd = -1;
+    p->fd = p->tab_fd = -1;
     p->id = ++app.next_id;
     p->held = app.hold && !app.panes;
     term_init(&p->term, &app.cfg, pty_output, p);

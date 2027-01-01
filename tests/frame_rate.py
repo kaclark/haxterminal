@@ -87,7 +87,7 @@ def measure(rate):
               for key in ("image_frames", "shared_frames", "drawn_frames")}
     print(f"{rate} fps source, {b['cols']*b['cell_width']} x {(b['rows']-1)*b['cell_height']}, "
           f"{b['renderer']}, frames per second {counts}", flush=True)
-    ctl("key", "escape")
+    ctl("key", "ctrl+c")
     for _ in range(100):
         if not ctl("status")["mouse"] and not (Path(root)/"haxbrowser/fps.sock").exists():
             return

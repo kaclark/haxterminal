@@ -70,7 +70,7 @@ def check(expected, *args, inline=False, busy=False):
         assert (path, cookie) == expected, (path, cookie)
         time.sleep(.55)
         if inline:
-            os.write(master, b"\033")
+            os.write(master, b"\003" if args[0] == term else b"\033")
             assert proc.wait(timeout=6) == 0
     finally:
         if proc.poll() is None:

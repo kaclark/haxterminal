@@ -94,7 +94,7 @@ static gboolean inline_test(gpointer data) {
     }
     case 4:
         if (*(uint32_t *)(pixels + stride*110 + 310*4) != 0xff00ffaa) return G_SOURCE_CONTINUE;
-        key(@"\033", kVK_Escape, 0);
+        key(@"c", kVK_ANSI_C, NSEventModifierFlagControl);
         break;
     case 5:
         if (p->pid) return G_SOURCE_CONTINUE;

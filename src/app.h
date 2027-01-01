@@ -10,6 +10,9 @@ typedef struct {
     GtkIMContext *im;
     GByteArray *queue;
     guint read_id, write_id, child_id;
+    guint tab_watch, shell_id;
+    int tab_fd;
+    char *background_title;
     int fd, status;
     unsigned id;
     guint64 revision;
@@ -51,6 +54,7 @@ void cycle_pane(int direction);
 bool pty_start(Pane *p, char **cmd);
 void pty_output(const char *s, size_t len, void *user);
 void pty_resize(Pane *p);
+void pty_resume(Pane *p);
 void pty_close(Pane *p);
 void input_init(Pane *p);
 void input_free(Pane *p);
