@@ -1,0 +1,174 @@
+#include "term.h"
+#include <string.h>
+
+static Term t;
+static GString *out;
+static void capture(const char *s, size_t len, void *user) {
+    g_string_append_len(user, s, len);
+}
+
+static void start(void) {
+    Config c = config_defaults();
+    c.rows = 3;
+    c.cols = 10;
+    c.scrollback = 2;
+    out = g_string_new(NULL);
+    term_init(&t, &c, capture, out);
+}
+
+static void finish(void) {
+    term_free(&t);
+    g_string_free(out, TRUE);
+}
+
+static void feed(const char *s) {
+    term_feed(&t, s, strlen(s));
+}
+
+static void expect(const char *s) {
+    g_assert_cmpstr(out->str, ==, s);
+    g_string_truncate(out, 0);
+}
+
+static void screen(void) {
+    start();
+    feed("\033]2;example\007\033[1;38;2;54;23;89mA界é");
+    g_assert_cmpstr(t.title->str, ==, "example");
+    VTermScreenCell c = term_cell(&t, 0, 0);
+    g_assert_true(c.attrs.bold);
+    g_assert_cmpuint(c.fg.rgb.green, ==, 23);
+    g_assert_cmpint(term_cell(&t,0,1).width, ==, 2);
+    g_autofree char *sel = term_selection(&t, (VTermPos){0,4}, (VTermPos){0,0});
+    g_assert_cmpstr(sel, ==, "A界é");
+    feed("\033[?1049hAlt\033[?1049l");
+    g_assert_cmpint(term_cell(&t,0,0).chars[0], ==, 'A');
+    feed("\033[6n\033[16t");
+    expect("\033[1;5R\033[6;16;8t");
+    finish();
+}
+
+static void history(void) {
+    start();
+    feed("0\r\n1\r\n2\r\n3\r\n4\r\n5");
+    g_assert_cmpint(t.count, ==, 2);
+    t.offset = 2;
+    g_assert_cmpint(term_cell(&t,0,0).chars[0], ==, '1');
+    term_resize(&t, 5, 12);
+    g_assert_cmpint(t.count, ==, 0);
+    g_assert_cmpint(term_cell(&t,4,0).chars[0], ==, '5');
+    term_resize(&t, 3, 10);
+    feed("\033[3J");
+    g_assert_cmpint(t.count, ==, 0);
+    finish();
+}
+
+static void wrapping(void) {
+    start();
+    feed("abcdefghij123456789012345678901234567890");
+    g_autofree char *s = term_selection(&t, (VTermPos){0,0}, (VTermPos){2,9});
+    g_assert_cmpstr(s, ==, "123456789012345678901234567890");
+    term_resize(&t, 5, 7);
+    term_resize(&t, 2, 3);
+    feed("xyz");
+    VTermPos pos;
+    vterm_state_get_cursorpos(t.state, &pos);
+    g_assert_cmpint(pos.row, >=, 0);
+    g_assert_cmpint(pos.row, <, 2);
+    g_assert_cmpint(pos.col, <, 3);
+    finish();
+}
+
+static void keyboard(void) {
+    start();
+    KeyInput ctrl = {.key='a', .mods=CTRL};
+    term_key(&t, &ctrl);
+    expect("\001");
+    feed("\033[?1h");
+    term_key(&t, &(KeyInput){.key=GLFW_FKEY_UP});
+    expect("\033OA");
+    feed("\033[?u\033[>3u\033[?u\033[?1049h\033[?u\033[?1049l\033[?u");
+    expect("\033[?0u\033[?3u\033[?0u\033[?3u");
+    term_key(&t, &ctrl);
+    ctrl.action = RELEASE;
+    term_key(&t, &ctrl);
+    expect("\033[97;5u\033[97;5:3u");
+    feed("\033[=24;2u\033[?u\033[=2;3u\033[?u");
+    expect("\033[?27u\033[?25u");
+    term_key(&t, &(KeyInput){.key='a',.text="a"});
+    expect("\033[97;;97u");
+    feed("\033[<u\033[?u");
+    expect("\033[?0u");
+    feed("\033[?2004h");
+    term_paste(&t, "a\nb\033[201~");
+    expect("\033[200~a\rb[201~\033[201~");
+    finish();
+}
+
+static void reset(void) {
+    start();
+    feed("\033[>31u\033[?1049h\033[?1000h\033[?1006h");
+    vterm_mouse_move(t.vt, 1, 2, VTERM_MOD_NONE);
+    vterm_mouse_button(t.vt, 1, true, VTERM_MOD_NONE);
+    expect("\033[<0;3;2M");
+    feed("\033c\033[?u");
+    g_assert_false(t.alt);
+    g_assert_cmpint(t.mouse, ==, 0);
+    expect("\033[?0u");
+    finish();
+}
+
+static void images(void) {
+    start();
+    const char *s = "\033_Ga=q,i=1,s=1,v=1;AAAAAA==\033\\"
+                    "\033_Ga=T,f=24,s=2,v=1,i=2,m=1;/wAA\033\\\033_Gm=0;AP8A\033\\";
+    for (; *s; s++) term_feed(&t, s, 1);
+    expect("\033_Gi=1;OK\033\\\033_Gi=2;OK\033\\");
+    Graphics *g = &t.graphics[0];
+    g_assert_cmpuint(g->images->len, ==, 1);
+    Image *im = g->images->pdata[0];
+    g_assert_true(im->visible);
+    uint32_t *pixels = (void *)cairo_image_surface_get_data(im->surface);
+    g_assert_cmphex(pixels[0], ==, 0xffff0000);
+    g_assert_cmphex(pixels[1], ==, 0xff00ff00);
+    feed("\033_Ga=d,d=i,i=2\033\\");
+    g_assert_cmpuint(g->images->len, ==, 0);
+    feed("\033_Ga=T,s=9999999,v=2,i=7;AAAA\033\\");
+    expect("\033_Gi=7;EINVAL:invalid image\033\\");
+    finish();
+}
+
+static void parser(void) {
+    start();
+    feed("\033[2b");
+    for (int i=0; i<100; i++) {
+        feed("\033[");
+        for (int j=0; j<i; j++) feed("999999999999999999999;");
+        feed("38m");
+    }
+    feed("\033[0mOK");
+    g_assert_cmpuint(term_cell(&t,0,1).chars[0], ==, 'K');
+    finish();
+}
+
+static void config(void) {
+    Config c = config_defaults();
+    g_assert_true(config_set(&c, "color4", "#ff1020"));
+    g_assert_cmpuint(c.palette[4].rgb.green, ==, 16);
+    g_assert_false(config_set(&c, "color16", "#fff"));
+    g_assert_true(config_set(&c, "initial_window_width", "108c"));
+    g_assert_cmpint(c.cols, ==, 108);
+    g_assert_false(config_set(&c, "font_size", "nan"));
+}
+
+int main(int argc, char **argv) {
+    g_test_init(&argc, &argv, NULL);
+    g_test_add_func("/term/screen", screen);
+    g_test_add_func("/term/history", history);
+    g_test_add_func("/term/wrapping", wrapping);
+    g_test_add_func("/term/keyboard", keyboard);
+    g_test_add_func("/term/graphics", images);
+    g_test_add_func("/term/reset", reset);
+    g_test_add_func("/term/parser", parser);
+    g_test_add_func("/config", config);
+    return g_test_run();
+}

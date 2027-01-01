@@ -1,0 +1,57 @@
+#pragma once
+#include "term.h"
+#include <gtk/gtk.h>
+
+typedef struct Renderer Renderer;
+typedef struct {
+    Term term;
+    GtkWidget *box, *page;
+    Renderer *render;
+    GtkIMContext *im;
+    GByteArray *queue;
+    guint read_id, write_id, child_id;
+    int fd, status;
+    unsigned id;
+    guint64 revision;
+    GPid pid;
+    bool held, selected, dragging;
+    VTermPos anchor, end;
+    double wheel;
+    GHashTable *pressed;
+} Pane;
+
+typedef struct {
+    Config cfg;
+    GtkWidget *window, *tabs;
+    GList *panes;
+    Pane *active;
+    const char *title;
+    double original_size;
+    int status;
+    unsigned next_id;
+    bool headless;
+    GMainLoop *loop;
+    bool hold, software, closing;
+} App;
+
+extern App app;
+
+Pane *new_pane(bool tab, GtkOrientation orientation, char **cmd);
+void pane_redraw(Pane *p);
+cairo_surface_t *render_snapshot(Pane *p);
+void close_pane(Pane *p);
+void focus_pane(Pane *p);
+void update_title(Pane *p);
+void zoom(double delta);
+void cycle_pane(int direction);
+
+bool pty_start(Pane *p, char **cmd);
+void pty_output(const char *s, size_t len, void *user);
+void pty_resize(Pane *p);
+void pty_close(Pane *p);
+void input_init(Pane *p);
+void input_free(Pane *p);
+gboolean key_event(GtkWidget *widget, GdkEventKey *ev, gpointer data);
+void render_init(Pane *p);
+void render_font(Pane *p);
+void render_free(Pane *p);
